@@ -203,7 +203,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
         <CardContent className="space-y-4 text-sm">
           {s.conditions && (
             <div className="space-y-1">
-              <div className="font-medium">Lowest in the window ({hm(s.window.from)} to {hm(s.window.to)})</div>
+              <div className="font-medium">Applicable in the window, worst case ({hm(s.window.from)} to {hm(s.window.to)})</div>
               {s.conditions.ceiling && (
                 <div>
                   Ceiling: <span className="font-medium">{s.conditions.ceiling.description}</span>{" "}

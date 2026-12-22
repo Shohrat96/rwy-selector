@@ -45,17 +45,17 @@ describe("weather brief", () => {
       "2026-12-23T02:20:00Z",
     );
     expect(b).toEqual({
-      Wind: "VRB 4 kt at ETA (TAF base). Up to 020° 8 kt in TAF TEMPO 2300/2305.",
-      Visibility: "7,000 m at ETA (TAF base). Down to 1,500 m in TAF TEMPO 2300/2305.",
-      Ceiling: "2,000 ft (BKN020) at ETA (TAF base). Down to 1,200 ft (OVC012) in TAF TEMPO 2300/2305.",
+      Wind: "020° 8 kt from TAF TEMPO 2300/2305. Prevailing at ETA: VRB 4 kt from TAF base.",
+      Visibility: "1,500 m from TAF TEMPO 2300/2305. Prevailing at ETA: 7,000 m from TAF base.",
+      Ceiling: "1,200 ft (OVC012) from TAF TEMPO 2300/2305. Prevailing at ETA: 2,000 ft (BKN020) from TAF base.",
       Weather: "Mist (BR) in TAF TEMPO 2300/2305.",
     });
   });
 
   it("LTCG 0220Z: CAVOK carried through the BECMG groups, no significant weather", () => {
     const b = brief("LTCG", "TAF LTCG 221640Z 2218/2318 VRB02KT CAVOK BECMG 2218/2222 21012KT BECMG 2223/2303 VRB02KT", "2026-12-23T02:20:00Z");
-    expect(b.Wind).toBe("210° 12 kt at ETA (TAF BECMG 2218/2222).");
-    expect(b.Ceiling).toBe("no ceiling (CAVOK) at ETA (TAF base).");
+    expect(b.Wind).toBe("210° 12 kt from TAF BECMG 2218/2222.");
+    expect(b.Ceiling).toBe("no ceiling (CAVOK) from TAF base.");
     expect(b.Weather).toBe("No significant weather forecast.");
     expect(b["CB / TCU"]).toBeUndefined();
   });
@@ -65,19 +65,62 @@ describe("weather brief", () => {
 
   it("PROB30 TEMPO never shows; PROB40 alone, TEMPO and a recent METAR do; same weather is listed once", () => {
     const b = brief("LTCG", TAF, "2026-12-23T06:30:00Z", "METAR LTCG 230620Z 27012KT 5000 -RA BKN015 08/06 Q1012 WS R29 RMK X");
-    expect(b.Wind).toBe("270° 12 kt at ETA (METAR 2026-12-23 06:20Z). Up to 250° 20 kt gusting 35 in TAF PROB40 2306/2308.");
+    expect(b.Wind).toBe("250° 20 kt gusting 35 from TAF PROB40 2306/2308. Prevailing at ETA: 270° 12 kt from METAR 2026-12-23 06:20Z.");
     expect(b.Weather).toBe(
       "Light rain (-RA) in METAR 2026-12-23 06:20Z and TAF BECMG 2302/2304; showers of rain (SHRA) in TAF TEMPO 2304/2308; heavy thunderstorm with rain (+TSRA) in TAF PROB40 2306/2308.",
     );
     expect(b.Weather).not.toMatch(/TSRA\) in TAF PROB30|VV002/);
     expect(b["CB / TCU"]).toBe("FEW020CB in TAF TEMPO 2304/2308; OVC008CB in TAF PROB40 2306/2308.");
     expect(b["Wind shear"]).toBe("WS R29 in METAR 2026-12-23 06:20Z; WS020/27045KT in TAF PROB40 2306/2308.");
-    expect(b.Ceiling).toBe("1,500 ft (BKN015) at ETA (METAR 2026-12-23 06:20Z). Down to 800 ft (OVC008CB) in TAF PROB40 2306/2308.");
+    expect(b.Ceiling).toBe("800 ft (OVC008CB) from TAF PROB40 2306/2308. Prevailing at ETA: 1,500 ft (BKN015) from METAR 2026-12-23 06:20Z.");
   });
 
   it("an old METAR is left out, and the BECMG rain counts from its start (a deterioration)", () => {
     const b = brief("LTCG", TAF, "2026-12-23T02:00:00Z", "METAR LTCG 222020Z 27012KT 9999 FG VV001 08/06 Q1012");
     expect(b.Weather).toBe("Light rain (-RA) in TAF BECMG 2302/2304.");
-    expect(b.Visibility).toBe("10 km or more (9999) at ETA (TAF base).");
+    expect(b.Visibility).toBe("10 km or more (9999) from TAF base.");
+  });
+});
+
+describe("a TEMPO that makes any element worse gives the applicable value (Shohrat's report: 9999 shown, TEMPO 0800)", () => {
+  const T = "TAF UBBB 222300Z 2300/2324 13005KT 9999 BKN030 TEMPO 2302/2306 18015G25KT 0800 FG BKN002";
+  const run = (limits: Record<string, unknown> = {}, metar?: string) =>
+    Object.fromEntries(
+      selectRunway({
+        icao: "UBBB",
+        operation: "arrival",
+        at: new Date("2026-12-23T03:00:00Z"),
+        runways: index.get("UBBB")!,
+        taf: parseTaf(T, ref),
+        metar: metar ? parseMetar(metar, ref) : undefined,
+        notams: [],
+        limits,
+      }).brief.map((b) => [b.label, b.text]),
+    );
+
+  it("visibility 800 m, ceiling 200 ft, wind 180/15G25 and fog all from the TEMPO; the base 9999 is only the prevailing value", () => {
+    const b = run();
+    expect(b.Visibility).toBe("800 m from TAF TEMPO 2302/2306. Prevailing at ETA: 10 km or more (9999) from TAF base.");
+    expect(b.Ceiling).toBe("200 ft (BKN002) from TAF TEMPO 2302/2306. Prevailing at ETA: 3,000 ft (BKN030) from TAF base.");
+    expect(b.Wind).toBe("180° 15 kt gusting 25 from TAF TEMPO 2302/2306. Prevailing at ETA: 130° 5 kt from TAF base.");
+    expect(b.Weather).toBe("Fog (FG) in TAF TEMPO 2302/2306.");
+  });
+
+  it("the same with the time window at ±0, with a recent METAR of 9999, and with TEMPO set to warn only in the limits", () => {
+    for (const b of [run({ tafWindowMin: 0 }), run({}, "METAR UBBB 230250Z 13005KT 9999 BKN030 08/06 Q1012"), run({ includeTemporary: false })]) {
+      expect(b.Visibility).toMatch(/^800 m from TAF TEMPO 2302\/2306\./);
+    }
+  });
+
+  it("a PROB30 TEMPO with 0800 does not apply", () => {
+    const s = selectRunway({
+      icao: "UBBB",
+      operation: "arrival",
+      at: new Date("2026-12-23T03:00:00Z"),
+      runways: index.get("UBBB")!,
+      taf: parseTaf("TAF UBBB 222300Z 2300/2324 13005KT 9999 BKN030 PROB30 TEMPO 2302/2306 0800 FG", ref),
+      notams: [],
+    });
+    expect(s.brief.find((x) => x.label === "Visibility")!.text).toBe("10 km or more (9999) from TAF base.");
   });
 });

@@ -102,9 +102,10 @@ the app still answers and says what was not checked. The server needs outbound H
   makes them worse. A group that gives no ceiling or visibility (a TEMPO, BECMG or FM with no
   cloud group) keeps the one in force before it, and the table says where it was carried from.
   They are shown for checking against minima; the runway pick uses wind and NOTAMs only.
-- **Weather brief**: a short list for the window with the wind at ETD/ETA and the strongest that
-  applies, visibility and ceiling at ETD/ETA and the lowest that applies, significant weather,
-  CB/TCU and wind shear. It uses the same rules: BECMG worse from its start and better from its
+- **Weather brief**: a short list for the window. For wind, visibility and ceiling the applicable
+  value is the worst one that applies (a TEMPO/PROB that makes it worse gives it), followed by the
+  prevailing value at ETD/ETA when that is different. Then significant weather, CB/TCU and wind
+  shear. It uses the same rules: BECMG worse from its start and better from its
   end, TEMPO/PROB only when worse, PROB TEMPO left out, a group that gives no value keeps the one
   before (an FM with no weather means none), METAR only within 90 minutes.
 - **VRB wind** is taken as coming from anywhere: its full speed is both tailwind and crosswind.

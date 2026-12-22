@@ -181,19 +181,25 @@ export function selectRunway(input: SelectionInput): Selection {
     const etx = operation === "departure" ? "ETD" : "ETA";
     const metarArg =
       metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined;
+    // The applicable value is the worst one that applies in the window (a TEMPO/PROB that makes
+    // it worse included); the prevailing value at ETD/ETA follows when it is different.
     if (windUsed) {
       const peak = (w: Wind) => Math.max(w.speedKt, w.gustKt ?? 0);
       const strongest = windScenarios.reduce<WindScenario | undefined>((m, w) => (!m || peak(w.wind) > peak(m.wind) ? w : m), undefined);
-      let t = `${describeWind(windUsed.wind)} at ${etx} (${windUsed.description.split(": ")[0]}).`;
-      if (strongest && peak(strongest.wind) > peak(windUsed.wind)) t += ` Up to ${describeWind(strongest.wind)} in ${strongest.label}.`;
+      const prevailingSrc = windUsed.description.split(": ")[0];
+      const t =
+        strongest && peak(strongest.wind) > peak(windUsed.wind)
+          ? `${describeWind(strongest.wind)} from ${strongest.label}. Prevailing at ${etx}: ${describeWind(windUsed.wind)} from ${prevailingSrc}.`
+          : `${describeWind(windUsed.wind)} from ${prevailingSrc}.`;
       out.push({ label: "Wind", text: t });
     }
     const now = windowConditions(input.taf, metarArg, at, at, tafLabel, false);
     const element = <T>(label: string, atEta: ElementPick<T> | undefined, low: ElementPick<T> | undefined, describe: (v: T) => string, same: (a: T, b: T) => boolean) => {
-      if (!atEta && !low) return;
+      const applicable = low ?? atEta;
+      if (!applicable) return;
       const src = (x: ElementPick<T>) => `${x.by}${x.carriedFrom ? `, carried from ${x.carriedFrom}` : ""}`;
-      let t = atEta ? `${describe(atEta.value)} at ${etx} (${src(atEta)}).` : "";
-      if (low && (!atEta || !same(atEta.value, low.value))) t += `${t ? " " : ""}Down to ${describe(low.value)} in ${low.by}.`;
+      let t = `${describe(applicable.value)} from ${src(applicable)}.`;
+      if (atEta && !same(atEta.value, applicable.value)) t += ` Prevailing at ${etx}: ${describe(atEta.value)} from ${src(atEta)}.`;
       out.push({ label, text: t });
     };
     element("Visibility", now.visibility, cond.visibility, describeVisibility, (x, y) => x.m === y.m);
