@@ -1,12 +1,12 @@
 import type { Notam } from "../core/types";
 import { parseNotam } from "../core/notam";
-import { fetchWithTimeout } from "./http";
+import { env, fetchWithTimeout } from "./http";
 
 /**
  * FAA NOTAM Search (free, no key). It carries international NOTAMs as well as US ones,
  * and it is the source e6bx.com shows on its airport pages.
  */
-const SEARCH_URL = process.env.FAA_NOTAM_URL || "https://notams.aim.faa.gov/notamSearch/search";
+const SEARCH_URL = env("FAA_NOTAM_URL") || "https://notams.aim.faa.gov/notamSearch/search";
 const MAX_PAGES = 20;
 
 interface FaaNotam {

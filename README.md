@@ -27,6 +27,14 @@ npm run select -- UBBB departure 2026-12-23T06:00Z
 
 Node 20 or later. No API keys.
 
+### On GitHub Pages (phone)
+
+`.github/workflows/pages.yml` builds a static version on every push to `main` and publishes it at
+`https://shohrat96.github.io/rwy-selector/`. There is no server there, so the phone's browser
+fetches the runways, METAR, TAF and NOTAMs itself. A source only works if its site allows
+cross-origin requests from a browser; the Sources panel says which ones loaded. One-time setup:
+repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+
 ### API
 
 ```

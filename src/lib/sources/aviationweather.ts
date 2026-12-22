@@ -1,10 +1,10 @@
 import type { Metar, Taf } from "../core/types";
 import { parseMetar } from "../core/metar";
 import { parseTaf } from "../core/taf";
-import { fetchWithTimeout } from "./http";
+import { env, fetchWithTimeout } from "./http";
 
 /** NOAA Aviation Weather Center data API (free, no key): https://aviationweather.gov/data/api/ */
-const BASE = process.env.AWC_BASE_URL || "https://aviationweather.gov/api/data";
+const BASE = env("AWC_BASE_URL") || "https://aviationweather.gov/api/data";
 
 interface AwcMetar {
   rawOb?: string;

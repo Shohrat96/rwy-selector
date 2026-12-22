@@ -1,13 +1,13 @@
 import type { RunwayEnd } from "../core/types";
 import { indexOurAirportsRunways } from "../core/runways";
-import { fetchWithTimeout } from "./http";
+import { env, fetchWithTimeout } from "./http";
 
 /**
  * Runways from OurAirports (public domain, updated daily): https://ourairports.com/data/
  * The CSV is downloaded on every request, so closures and new runways show up as soon as
  * OurAirports publishes them. Nothing is cached or read from disk.
  */
-const RUNWAYS_URL = process.env.RUNWAYS_CSV_URL || "https://davidmegginson.github.io/ourairports-data/runways.csv";
+const RUNWAYS_URL = env("RUNWAYS_CSV_URL") || "https://davidmegginson.github.io/ourairports-data/runways.csv";
 
 export async function getRunways(icao: string): Promise<{ runways: RunwayEnd[]; source: string }> {
   const id = icao.toUpperCase();

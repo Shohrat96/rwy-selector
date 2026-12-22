@@ -26,23 +26,35 @@ export function RunwayApp() {
     setLoading(true);
     setError(undefined);
     try {
-      const res = await fetch("/api/runway", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          icao,
-          op,
-          time: time ? `${time}Z` : undefined,
-          maxTail,
-          maxCross,
-          gusts,
-          metar: showPaste ? metar : undefined,
-          taf: showPaste ? taf : undefined,
-          notams: showPaste ? notams : undefined,
-        }),
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error ?? `HTTP ${res.status}`);
+      const params = {
+        icao,
+        op,
+        time: time ? `${time}Z` : undefined,
+        maxTail,
+        maxCross,
+        gusts,
+        metar: showPaste ? metar : undefined,
+        taf: showPaste ? taf : undefined,
+        notams: showPaste ? notams : undefined,
+      };
+      let json: BriefingJson;
+      if (process.env.NEXT_PUBLIC_STATIC === "1") {
+        // Static build (GitHub Pages): no server, the browser fetches every source itself.
+        const [{ buildBriefing }, { toBriefingRequest }] = await Promise.all([
+          import("@/lib/briefing"),
+          import("@/lib/request"),
+        ]);
+        const briefing = await buildBriefing(toBriefingRequest(params));
+        json = JSON.parse(JSON.stringify(briefing)); // same shape as the API answer
+      } else {
+        const res = await fetch("/api/runway", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(params),
+        });
+        json = await res.json();
+        if (!res.ok) throw new Error((json as unknown as { error?: string }).error ?? `HTTP ${res.status}`);
+      }
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

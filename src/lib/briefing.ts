@@ -87,6 +87,9 @@ export async function buildBriefing(req: BriefingRequest): Promise<Briefing> {
 function errorText(e: unknown): string {
   if (e instanceof Error) {
     if (e.name === "TimeoutError") return "timed out";
+    if (typeof window !== "undefined" && e instanceof TypeError) {
+      return "the browser could not read it (the site does not allow cross-origin requests, or the network failed)";
+    }
     const cause = (e as Error & { cause?: { code?: string; message?: string } }).cause;
     return cause?.code || cause?.message ? `${e.message} (${cause.code ?? cause.message})` : e.message;
   }
