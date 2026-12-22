@@ -1,4 +1,4 @@
-export const USER_AGENT = "runway-selector/0.1 (+https://github.com/Shohrat96/runway-selector)";
+export const USER_AGENT = "runway-selector/0.1 (+https://github.com/Shohrat96/rwy-selector)";
 
 export async function fetchWithTimeout(url: string, init: RequestInit = {}, ms = 15000): Promise<Response> {
   const res = await fetch(url, {
