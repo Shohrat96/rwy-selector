@@ -174,11 +174,46 @@ export function tafWindScenarios(
     const t = s.to!.getTime();
     return a === b ? f <= a && a < t : f < b && t > a;
   };
-  const prevailing = prevailingTimeline(taf, classify).filter(overlaps);
-  const temporary: WindScenario[] = taf.periods
-    .filter((p) => (p.change === "TEMPO" || p.change === "PROB") && p.wind && overlaps(p))
-    .map((p) => ({ source: "TAF", kind: "temporary", wind: p.wind!, label: label(p), text: p.text, from: p.from, to: p.to }));
+  const timeline = prevailingTimeline(taf, classify);
+  const prevailing = timeline.filter(overlaps);
+  const temporary: WindScenario[] = [];
+  for (const p of taf.periods) {
+    if ((p.change !== "TEMPO" && p.change !== "PROB") || !p.wind || !overlaps(p)) continue;
+    const rule = temporaryRule(timeline, p, windowFrom, windowTo, classify);
+    if (rule === "improvement") continue; // OM-A: a temporary improvement is left out
+    temporary.push({ source: "TAF", kind: "temporary", wind: p.wind, label: label(p), text: p.text, from: p.from, to: p.to, temporaryRule: rule });
+  }
   return [...prevailing, ...temporary];
+}
+
+/**
+ * How a TEMPO/PROB group compares with the prevailing wind it would replace, over the part of
+ * the window it covers (or its whole period when the window misses it). An improvement against
+ * every prevailing wind in that time is left out; anything else counts.
+ */
+export function temporaryRule(
+  timeline: WindScenario[],
+  p: { from: Date; to: Date; wind?: Wind },
+  windowFrom: Date,
+  windowTo: Date,
+  classify: BecmgClassifier,
+): BecmgRule {
+  let f = Math.max(p.from.getTime(), windowFrom.getTime());
+  let t = Math.min(p.to.getTime(), windowTo.getTime());
+  const point = windowFrom.getTime() === windowTo.getTime();
+  if (point ? !(p.from.getTime() <= f && f < p.to.getTime()) : t <= f) {
+    f = p.from.getTime();
+    t = p.to.getTime();
+  }
+  const under = timeline.filter((s) =>
+    t === f ? s.from!.getTime() <= f && f < s.to!.getTime() : s.from!.getTime() < t && s.to!.getTime() > f,
+  );
+  if (!p.wind || under.length === 0) return "deterioration";
+  const rules = under.map((s) => classify(s.wind, p.wind!));
+  if (rules.every((r) => r === "improvement")) return "improvement";
+  if (rules.every((r) => r === "same")) return "same";
+  if (rules.includes("mixed") || (rules.includes("improvement") && rules.includes("deterioration"))) return "mixed";
+  return "deterioration";
 }
 
 export interface TafGroupDecision {
@@ -252,12 +287,44 @@ export function tafGroupDecisions(
       rule = ". " + parts.join(". ");
     }
 
+    // TEMPO / PROB: a deterioration counts, an improvement is left out, per runway end.
+    let allImprove = false;
+    if (kind === "temporary") {
+      const groups = new Map<BecmgRule, string[]>();
+      for (const e of perEnd) {
+        const r = temporaryRule(e.timeline, p, windowFrom, windowTo, e.classify);
+        groups.set(r, [...(groups.get(r) ?? []), e.ident]);
+      }
+      allImprove = groups.size === 1 && groups.has("improvement");
+      const order: BecmgRule[] = ["deterioration", "mixed", "same", "improvement"];
+      const parts = order
+        .filter((r) => groups.has(r))
+        .map((r) => {
+          const ids = groups.get(r)!;
+          const who = ids.filter(Boolean).length ? ` for RWY ${ids.join(", ")}` : "";
+          switch (r) {
+            case "improvement":
+              return `Improvement${who}: left out`;
+            case "deterioration":
+              return `Deterioration${who}: counts`;
+            case "mixed":
+              return `Better in one way and worse in another${who}: counts`;
+            default:
+              return `No change in the wind${who}: counts`;
+          }
+        });
+      rule = ". " + parts.join(". ");
+    }
+
     // Used if it overlaps the window for any runway end.
     const spans = kind === "prevailing" ? perEnd.map((e) => e.timeline.find((s) => s.text === p.text)).filter(Boolean) : [p];
-    const used = spans.some((sp) => overlapsWin(sp!.from!.getTime(), sp!.to!.getTime()));
+    const inWindow = spans.some((sp) => overlapsWin(sp!.from!.getTime(), sp!.to!.getTime()));
+    const used = inWindow && !allImprove;
     const f = from.getTime();
     const t = to.getTime();
-    if (used) {
+    if (inWindow && allImprove) {
+      out.push({ ...base, applies: false, reason: `In force ${z(from)}–${z(to)}, overlaps ${win}, but it improves the wind on every runway${rule}` });
+    } else if (used) {
       out.push({ ...base, applies: true, reason: `In force ${z(from)}–${z(to)}, overlaps ${win}${rule}` });
     } else if (t <= a) {
       const cut = span && t < p.to.getTime() ? " (replaced by a BECMG change)" : "";

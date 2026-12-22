@@ -86,7 +86,9 @@ the app still answers and says what was not checked. The server needs outbound H
     gust or a bigger tailwind or crosswind on that end, counts from the start of the change; an
     improvement counts from the end of the change, and the old wind holds until then; a change
     that is better in one way and worse in another counts both winds during the change; with a
-    VRB or calm wind on either side the direction is unknown, so wind strength alone decides), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO. A group covers its start time but not its
+    VRB or calm wind on either side the direction is unknown, so wind strength alone decides), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO (OM-A rule, judged
+    per runway end against the prevailing wind at that time in the same way: a deterioration, or a
+    change that is better in one way and worse in another, counts; an improvement is left out). A group covers its start time but not its
     end time, so `TEMPO 2212/2214` is over at 14:00Z.
   The page shows the full METAR and TAF, and a table with every TAF group: when it is in force
   (Z), whether it was used, and why (overlaps the window, ended before it, starts after it,

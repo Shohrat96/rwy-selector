@@ -223,7 +223,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
                                 <div key={i}>{part}</div>
                               ) : (
                                 <div key={i} className="mt-1 text-xs">
-                                  <Badge variant="secondary" className="mr-1">OM-A BECMG</Badge>
+                                  <Badge variant="secondary" className="mr-1">OM-A</Badge>
                                   {part}
                                 </div>
                               ),

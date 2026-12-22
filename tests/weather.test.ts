@@ -47,12 +47,16 @@ describe("TAF parsing", () => {
 describe("TAF groups at a time (UBBB, real TAF 221103Z)", () => {
   const taf = parseTaf(UBBB.taf, CAPTURED_AT);
 
-  it("after a finished BECMG: only the new wind, plus a TEMPO in force", () => {
+  it("after a finished BECMG: only the new wind; a weaker TEMPO (VRB04 over 09005KT) is left out", () => {
     const s = at(taf, "2026-12-22T21:00:00Z");
-    expect(labels(s)).toEqual(["TAF BECMG 2214/2216", "TAF TEMPO 2220/2305"]);
+    expect(labels(s)).toEqual(["TAF BECMG 2214/2216"]);
     expect(s[0].wind).toMatchObject({ directionTrue: 90, speedKt: 5 });
-    expect(s[1]).toMatchObject({ kind: "temporary" });
-    expect(s[1].wind.isVariable).toBe(true);
+  });
+
+  it("a stronger TEMPO (14012KT over 11008KT) counts", () => {
+    const s = at(taf, "2026-12-22T13:00:00Z");
+    expect(labels(s)).toEqual(["TAF base", "TAF TEMPO 2212/2214"]);
+    expect(s[1]).toMatchObject({ kind: "temporary", temporaryRule: "deterioration" });
   });
 
   it("an improving BECMG (11008KT to 09005KT) counts only from the end of its change", () => {
@@ -72,8 +76,8 @@ describe("TAF groups at a time (UBBB, real TAF 221103Z)", () => {
   });
 
   it("a ±60 minute window picks up groups that start or end close by", () => {
-    expect(labels(at(taf, "2026-12-22T19:30:00Z"))).not.toContain("TAF TEMPO 2220/2305");
-    expect(labels(at(taf, "2026-12-22T19:30:00Z", 60))).toContain("TAF TEMPO 2220/2305");
+    expect(labels(at(taf, "2026-12-22T14:30:00Z"))).not.toContain("TAF TEMPO 2212/2214");
+    expect(labels(at(taf, "2026-12-22T14:30:00Z", 60))).toContain("TAF TEMPO 2212/2214");
   });
 });
 
@@ -123,7 +127,7 @@ describe("why each TAF group is used or left out", () => {
       "In force 22 1600Z–23 0600Z, overlaps the window 23 0500Z–23 0700Z. Improvement: counts from the end of the change, 22 1600Z; the wind before it holds until then",
     );
     expect(byText["TAF BECMG 2306/2308"].reason).toMatch(/Deterioration: counts from the start of the change, 23 0600Z$/);
-    expect(byText["TAF TEMPO 2220/2305"].reason).toBe("Ends 23 0500Z, before the window 23 0500Z–23 0700Z");
+    expect(byText["TAF TEMPO 2220/2305"].reason).toBe("Ends 23 0500Z, before the window 23 0500Z–23 0700Z. Improvement: left out");
     expect(byText["TAF BECMG 2306/2308"]).toMatchObject({ applies: true });
   });
 

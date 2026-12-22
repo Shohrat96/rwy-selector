@@ -55,6 +55,8 @@ export interface WindScenario {
   to?: Date;
   /** For a BECMG group: how its change was judged, which sets when it starts to count. */
   becmgRule?: "deterioration" | "improvement" | "mixed" | "same";
+  /** For a TEMPO/PROB group: how it compares with the prevailing wind. Improvements are left out. */
+  temporaryRule?: "deterioration" | "mixed" | "same";
 }
 
 export interface Metar {

@@ -266,11 +266,52 @@ describe("UBBN arrival 23 Dec 0220Z (Shohrat's report): TEMPO 020/08 over VRB04 
     expect(why).toMatch(/RWY 14L, the other end of the same runway: 3\.6 kt tailwind from TAF TEMPO 2300\/2305 \(020° 8 kt\)/);
   });
 
+  it("the TEMPO is stronger than VRB04, so it is a deterioration on every runway and counts", () => {
+    const g = ubbn().weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2300/2305")!;
+    expect(g.applies).toBe(true);
+    expect(g.reason).toMatch(/Deterioration for RWY 14L, 32R, 14R, 32L: counts$/);
+  });
+
   it("with TEMPO/PROB set to warn only, the TEMPO still breaks the tie", () => {
     expect(ubbn({ includeTemporary: false }).recommended?.end.ident).toBe("32R");
   });
 
   it("with a ±0 window too", () => {
     expect(ubbn({ tafWindowMin: 0 }).recommended?.end.ident).toBe("32R");
+  });
+});
+
+describe("TEMPO/PROB per OM-A: an improvement is left out, judged per runway end", () => {
+  const ltcg = (taf: string) =>
+    selectRunway({
+      icao: "LTCG",
+      operation: "arrival",
+      at: new Date("2026-12-23T03:00:00Z"),
+      runways: index.get("LTCG")!,
+      taf: parseTaf(taf, CAPTURED_AT),
+      notams: [],
+      limits: { tafWindowMin: 0 },
+    });
+
+  it("a weaker TEMPO (29015KT, TEMPO 29005KT) is left out on both ends", () => {
+    const s = ltcg("TAF LTCG 222300Z 2300/2324 29015KT TEMPO 2302/2306 29005KT");
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base"]);
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
+    expect(g.applies).toBe(false);
+    expect(g.reason).toBe(
+      "In force 23 0200Z–23 0600Z, overlaps the time asked, 23 0300Z, but it improves the wind on every runway. Improvement for RWY 11, 29: left out",
+    );
+  });
+
+  it("320/10 then TEMPO 290/10: an improvement on 29 (less crosswind), mixed on 11 (more tailwind), so it counts on 11 only", () => {
+    const s = ltcg("TAF LTCG 222300Z 2300/2324 32010KT TEMPO 2302/2306 29010KT");
+    const end = (id: string) => s.ranked.find((r) => r.end.ident === id)!;
+    expect(end("29").windDrivers).toEqual({ tail: "TAF base", cross: "TAF base" });
+    expect(end("11").windDrivers?.tail).toBe("TAF TEMPO 2302/2306");
+    expect(end("11").components?.headwindKt).toBeCloseTo(-10, 0);
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
+    expect(g.applies).toBe(true);
+    expect(g.reason).toMatch(/Better in one way and worse in another for RWY 11: counts\. Improvement for RWY 29: left out$/);
+    expect(s.recommended?.end.ident).toBe("29");
   });
 });
