@@ -101,11 +101,7 @@ the app still answers and says what was not checked. The server needs outbound H
   visibility in the window, from the METAR if used, the prevailing TAF and any TEMPO/PROB that
   makes them worse. A group that gives no ceiling or visibility (a TEMPO, BECMG or FM with no
   cloud group) keeps the one in force before it, and the table says where it was carried from.
-  They are shown for checking against minima.
-- **Minima (optional)**: one line per runway and operation, e.g. `32R ARR 200 550` or `ALL ARR 200 550`
-  (runway or ALL, ARR / DEP / ALL, ceiling ft, visibility m). A runway whose lowest ceiling or
-  visibility in the window is below its minimum drops out. The page keeps them on the device per
-  aerodrome; the API takes them as `minima`.
+  They are shown for checking against minima; the runway pick uses wind and NOTAMs only.
 - **VRB wind** is taken as coming from anywhere: its full speed is both tailwind and crosswind.
   `dddVddd` arcs are checked in 5° steps.
 - **Night** is ICAO night: sun more than 6° below the horizon (between evening and morning civil

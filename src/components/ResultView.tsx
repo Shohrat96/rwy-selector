@@ -92,7 +92,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
               )}
             </div>
           ) : (
-            <div className="text-destructive text-lg font-semibold">No runway meets the limits, minima and NOTAMs</div>
+            <div className="text-destructive text-lg font-semibold">No runway meets the limits and NOTAMs</div>
           )}
           <div className="text-sm">
             <span className="font-medium">Wind: </span>
@@ -131,14 +131,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
             <tbody>
               {s.ranked.map((r) => (
                 <tr key={r.end.ident} className="border-t align-top">
-                  <td className="py-2 pr-3">
-                    <div className="font-mono font-medium">{r.end.ident}</div>
-                    {r.minimum && (
-                      <div className="text-muted-foreground text-xs whitespace-nowrap">
-                        min {r.minimum.ceilingFt} ft / {r.minimum.visibilityM} m
-                      </div>
-                    )}
-                  </td>
+                  <td className="py-2 pr-3 font-mono font-medium">{r.end.ident}</td>
                   <td className="pr-3 whitespace-nowrap">
                     {r.end.lengthFt.toLocaleString()} ft
                     {s.operation === "arrival" && r.landingDistanceFt !== undefined && r.landingDistanceFt !== r.end.lengthFt && (
@@ -200,7 +193,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
                 </div>
               )}
               <div className="text-muted-foreground text-xs">
-                Runways whose minima you entered drop out when these are below them.
+                Shown for your check against the minima; the runway pick uses wind and NOTAMs only.
               </div>
             </div>
           )}

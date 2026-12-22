@@ -19,7 +19,6 @@ import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
 import { describeCeiling, describeVisibility, metarConditions, windowConditions, type Ceiling, type ElementPick, type Visibility } from "./conditions";
 import { label as tafLabel } from "./taf";
-import { minimumFor, type Minimum } from "./minima";
 
 export interface SelectionInput {
   icao: string;
@@ -30,8 +29,6 @@ export interface SelectionInput {
   taf?: Taf;
   notams?: Notam[]; // undefined = NOTAMs were not checked
   limits?: Partial<Limits>;
-  /** Operator minima per runway end and operation; runways below them drop out. */
-  minima?: Minimum[];
   /** Fallback position for the night calculation. */
   position?: { lat: number; lon: number };
 }
@@ -140,19 +137,6 @@ export function selectRunway(input: SelectionInput): Selection {
     window.to,
     tafLabel,
   );
-  const condPrevailing = limits.includeTemporary
-    ? cond
-    : windowConditions(
-        input.taf,
-        metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined,
-        window.from,
-        window.to,
-        tafLabel,
-        false,
-      );
-  if (input.minima?.length && !cond.ceiling && !cond.visibility) {
-    warnings.push("Minima were given, but no ceiling or visibility was found for this time: minima were not checked.");
-  }
   const ceilPick = (c?: ElementPick<Ceiling>) =>
     c && { value: c.value.ft, text: c.value.text, description: describeCeiling(c.value), by: c.by, carriedFrom: c.carriedFrom };
   const visPick = (v?: ElementPick<Visibility>) =>
@@ -243,28 +227,6 @@ export function selectRunway(input: SelectionInput): Selection {
       }
     }
 
-    // Operator minima: the lowest ceiling and visibility in the window against this end's minimum.
-    if (input.minima?.length) {
-      const min = minimumFor(input.minima, end.ident, operation);
-      if (!min) {
-        a.warnings.push(`No minima given for RWY ${end.ident} ${operation}`);
-      } else {
-        a.minimum = { ceilingFt: min.ceilingFt, visibilityM: min.visibilityM, line: min.line };
-        const check = (c: typeof cond, push: (s: string) => void, suffix = "") => {
-          const ceil = c.ceiling;
-          if (ceil && ceil.value.ft !== null && min.ceilingFt > 0 && ceil.value.ft < min.ceilingFt) {
-            push(`Ceiling ${describeCeiling(ceil.value)} below the minimum ${min.ceilingFt} ft (${ceil.by})${suffix}`);
-          }
-          const vis = c.visibility;
-          if (vis && vis.value.m < min.visibilityM) {
-            push(`Visibility ${describeVisibility(vis.value)} below the minimum ${min.visibilityM} m (${vis.by})${suffix}`);
-          }
-        };
-        check(condPrevailing, (x) => a.reasons.push(x));
-        if (!limits.includeTemporary) check(cond, (x) => a.warnings.push(x), ", TEMPO/PROB set to warn only");
-      }
-    }
-
     const scenariosHere = endScenarios.get(end.ident) ?? windScenarios;
     if (scenariosHere.length) {
       // Worst along the runway (least headwind) and worst across it, each with what caused it.
@@ -350,7 +312,7 @@ export function selectRunway(input: SelectionInput): Selection {
   const recommended = ranked.find((r) => r.usable);
   const pickReasons = recommended ? explainPick(recommended, ranked, windUsed, windScenarios.length, input.notams !== undefined, lengthFor) : [];
   if (input.runways.length === 0) warnings.push(`No runways found for ${input.icao}.`);
-  else if (!recommended) warnings.push("No runway meets the limits, minima and NOTAMs. See the reasons for each runway.");
+  else if (!recommended) warnings.push("No runway meets the limits and NOTAMs. See the reasons for each runway.");
 
   return {
     icao: input.icao,
@@ -409,9 +371,6 @@ function explainPick(
     `Usable: within the wind limits on all ${windCount} wind${windCount === 1 ? "" : "s"} checked` +
       (notamsChecked ? " and not closed or restricted by NOTAM." : " (NOTAMs not checked)."),
   );
-  if (rec.minimum) {
-    out.push(`At or above the minima for RWY ${rec.end.ident}: ceiling ${rec.minimum.ceilingFt} ft, visibility ${rec.minimum.visibilityM} m.`);
-  }
   if (windUsed) {
     if (directional(windUsed.wind)) {
       out.push(`Expected wind ${windUsed.description} gives RWY ${rec.end.ident} ${along(rec.steadyComponents)}.`);
