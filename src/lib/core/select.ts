@@ -350,7 +350,7 @@ export function selectRunway(input: SelectionInput): Selection {
   const recommended = ranked.find((r) => r.usable);
   const pickReasons = recommended ? explainPick(recommended, ranked, windUsed, windScenarios.length, input.notams !== undefined, lengthFor) : [];
   if (input.runways.length === 0) warnings.push(`No runways found for ${input.icao}.`);
-  else if (!recommended) warnings.push("No runway meets the limits and NOTAMs. See the reasons for each runway.");
+  else if (!recommended) warnings.push("No runway meets the limits, minima and NOTAMs. See the reasons for each runway.");
 
   return {
     icao: input.icao,
