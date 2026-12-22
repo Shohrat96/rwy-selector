@@ -127,7 +127,7 @@ describe("why each TAF group is used or left out", () => {
       "In force 22 1600Z–23 0600Z, overlaps the window 23 0500Z–23 0700Z. Improvement: counts from the end of the change, 22 1600Z; the wind before it holds until then",
     );
     expect(byText["TAF BECMG 2306/2308"].reason).toMatch(/Deterioration: counts from the start of the change, 23 0600Z$/);
-    expect(byText["TAF TEMPO 2220/2305"].reason).toBe("Ends 23 0500Z, before the window 23 0500Z–23 0700Z. Improvement: left out");
+    expect(byText["TAF TEMPO 2220/2305"].reason).toBe("Ends 23 0500Z, before the window 23 0500Z–23 0700Z. Wind improvement: left out");
     expect(byText["TAF BECMG 2306/2308"]).toMatchObject({ applies: true });
   });
 

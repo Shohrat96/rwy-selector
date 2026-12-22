@@ -309,11 +309,11 @@ export function tafGroupDecisions(
           const who = ids.filter(Boolean).length ? ` for RWY ${ids.join(", ")}` : "";
           switch (r) {
             case "improvement":
-              return `Improvement${who}: left out`;
+              return `Wind improvement${who}: left out`;
             case "deterioration":
-              return `Deterioration${who}: counts`;
+              return `Wind deterioration${who}: counts`;
             case "mixed":
-              return `Better in one way and worse in another${who}: counts`;
+              return `Wind better in one way and worse in another${who}: counts`;
             default:
               return `No change in the wind${who}: counts`;
           }

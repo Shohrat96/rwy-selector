@@ -277,7 +277,7 @@ describe("UBBN arrival 23 Dec 0220Z (Shohrat's report): TEMPO 020/08 over VRB04 
   it("the TEMPO is stronger than VRB04, so it is a deterioration on every runway and counts", () => {
     const g = ubbn().weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2300/2305")!;
     expect(g.applies).toBe(true);
-    expect(g.reason).toMatch(/Deterioration for RWY 14L, 32R, 14R, 32L: counts$/);
+    expect(g.reason).toMatch(/Wind deterioration for RWY 14L, 32R, 14R, 32L: counts\. Worse visibility 1,500 m; ceiling 1,200 ft \(OVC012\); mist \(BR\) in the window: counts$/);
   });
 
   it("with TEMPO/PROB set to warn only, the TEMPO still breaks the tie", () => {
@@ -307,7 +307,7 @@ describe("TEMPO/PROB per OM-A: an improvement is left out, judged per runway end
     const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
     expect(g.applies).toBe(false);
     expect(g.reason).toBe(
-      "In force 23 0200Z–23 0600Z, overlaps the time asked, 23 0300Z, but it improves the wind on every runway. Improvement for RWY 11, 29: left out",
+      "In force 23 0200Z–23 0600Z, overlaps the time asked, 23 0300Z, but it improves the wind on every runway. Wind improvement for RWY 11, 29: left out",
     );
   });
 
@@ -319,7 +319,7 @@ describe("TEMPO/PROB per OM-A: an improvement is left out, judged per runway end
     expect(end("11").components?.headwindKt).toBeCloseTo(-10, 0);
     const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
     expect(g.applies).toBe(true);
-    expect(g.reason).toMatch(/Better in one way and worse in another for RWY 11: counts\. Improvement for RWY 29: left out$/);
+    expect(g.reason).toMatch(/Wind better in one way and worse in another for RWY 11: counts\. Wind improvement for RWY 29: left out$/);
     expect(s.recommended?.end.ident).toBe("29");
   });
 });

@@ -124,3 +124,36 @@ describe("a TEMPO that makes any element worse gives the applicable value (Shohr
     expect(s.brief.find((x) => x.label === "Visibility")!.text).toBe("10 km or more (9999) from TAF base.");
   });
 });
+
+describe("TAF table: a TEMPO with no wind still applies when it makes visibility, ceiling or weather worse", () => {
+  it("TEMPO 2302/2306 0800 FG BKN002 is used, not 'no'", () => {
+    const s = selectRunway({
+      icao: "UBBB",
+      operation: "arrival",
+      at: new Date("2026-12-23T03:00:00Z"),
+      runways: index.get("UBBB")!,
+      taf: parseTaf("TAF UBBB 222300Z 2300/2324 13005KT 9999 BKN030 TEMPO 2302/2306 0800 FG BKN002", ref),
+      notams: [],
+    });
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
+    expect(g.applies).toBe(true);
+    expect(g.reason).toBe(
+      "Gives no wind, so the wind before it holds. Worse visibility 800 m; ceiling 200 ft (BKN002); fog (FG) in the window: counts",
+    );
+  });
+
+  it("a TEMPO with weaker wind but fog: the wind is left out, the fog counts", () => {
+    const s = selectRunway({
+      icao: "UBBB",
+      operation: "arrival",
+      at: new Date("2026-12-23T03:00:00Z"),
+      runways: index.get("UBBB")!,
+      taf: parseTaf("TAF UBBB 222300Z 2300/2324 13015KT 9999 BKN030 TEMPO 2302/2306 13005KT 0800 FG", ref),
+      notams: [],
+    });
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base"]);
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF TEMPO 2302/2306")!;
+    expect(g.applies).toBe(true);
+    expect(g.reason).toMatch(/Wind improvement for RWY .*: left out\. Worse visibility 800 m; fog \(FG\) in the window: counts$/);
+  });
+});

@@ -141,6 +141,9 @@ export function selectRunway(input: SelectionInput): Selection {
   }
 
   /* ---------- ceiling and visibility ---------- */
+  function metarArgOf() {
+    return metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined;
+  }
   const cond = windowConditions(
     input.taf,
     metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined,
@@ -153,11 +156,33 @@ export function selectRunway(input: SelectionInput): Selection {
   const visPick = (v?: ElementPick<Visibility>) =>
     v && { value: v.value.m, text: v.value.text, description: describeVisibility(v.value), by: v.by, carriedFrom: v.carriedFrom };
   const conditions = cond.ceiling || cond.visibility ? { ceiling: ceilPick(cond.ceiling), visibility: visPick(cond.visibility) } : undefined;
+  const lists = applicableLists(input.taf, metarArgOf(), window.from, window.to, tafLabel);
   if (weather.taf && input.taf) {
     for (const g of weather.taf.groups) {
       const e = cond.groups.get(g.text);
       if (e?.ceiling) g.ceiling = { ...ceilPick(e.ceiling)!, counts: e.ceiling.counts };
       if (e?.visibility) g.visibility = { ...visPick(e.visibility)!, counts: e.visibility.counts };
+      // A group applies when it makes any element worse in the window, not only the wind.
+      if (g.reason.startsWith("PROB") || g.kind === "prevailing" && !g.reason.startsWith("Gives no wind")) continue;
+      const worse: string[] = [];
+      if (g.visibility?.counts && !g.visibility.carriedFrom) worse.push(`visibility ${g.visibility.description}`);
+      if (g.ceiling?.counts && !g.ceiling.carriedFrom) worse.push(`ceiling ${g.ceiling.description}`);
+      const wx = lists.weather.find((x) => x.by === g.label);
+      if (wx) worse.push(wx.items.map((c) => `${describeWeather(c)} (${c})`).join(", "));
+      const cb = lists.convective.find((x) => x.by === g.label);
+      if (cb) worse.push(cb.items.join(", "));
+      const ws = lists.windShear.find((x) => x.by === g.label);
+      if (ws) worse.push(`wind shear ${ws.items.join(", ")}`);
+      if (!worse.length) continue;
+      const note = `Worse ${worse.join("; ")} in the window: counts`;
+      if (g.applies) {
+        g.reason += `. ${note}`;
+      } else {
+        g.applies = true;
+        g.reason = g.reason.startsWith("Gives no wind")
+          ? `Gives no wind, so the wind before it holds. ${note}`
+          : `${g.reason}. ${note}`;
+      }
     }
   }
 
@@ -204,7 +229,6 @@ export function selectRunway(input: SelectionInput): Selection {
     };
     element("Visibility", now.visibility, cond.visibility, describeVisibility, (x, y) => x.m === y.m);
     element("Ceiling", now.ceiling, cond.ceiling, describeCeiling, (x, y) => x.ft === y.ft);
-    const lists = applicableLists(input.taf, metarArg, window.from, window.to, tafLabel);
     // Same items from several groups are listed once, with every group that gives them.
     const line = (xs: ApplicableItem[], f: (code: string) => string) => {
       const byItems = new Map<string, string[]>();
