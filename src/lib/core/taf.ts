@@ -1,12 +1,12 @@
-import type { Taf, TafPeriod, Wind } from "./types";
+import type { Taf, TafPeriod, Wind, WindScenario } from "./types";
 import { parseWindGroup } from "./wind";
 import { resolveDayHour } from "./time";
 
 const PERIOD = /^(\d{2})(\d{2})\/(\d{2})(\d{2})$/;
 
 /**
- * Parse a raw TAF into change periods with their wind.
- * Handles FMddhhmm, BECMG, TEMPO, PROB30/40 (with or without TEMPO).
+ * Parse a raw TAF into its change groups with their wind and validity.
+ * Handles the base forecast, FMddhhmm, BECMG, TEMPO, PROB30/PROB40 and PROB30/40 TEMPO.
  */
 export function parseTaf(raw: string, ref: Date = new Date()): Taf {
   const text = raw.trim().replace(/\s+/g, " ").replace(/=$/, "");
@@ -27,7 +27,7 @@ export function parseTaf(raw: string, ref: Date = new Date()): Taf {
   const validTo = resolveDayHour(+vp[3], +vp[4], 0, validFrom);
   i++;
 
-  // Split the rest into segments that each start with a change indicator.
+  // Split the rest into groups that each start with a change indicator.
   type Seg = { head: string[]; body: string[] };
   const segs: Seg[] = [{ head: ["BASE"], body: [] }];
   for (; i < tokens.length; i++) {
@@ -58,12 +58,12 @@ export function parseTaf(raw: string, ref: Date = new Date()): Taf {
       to = resolveDayHour(+p[3], +p[4], 0, from);
       body = body.slice(1);
     }
-    const wind: Wind | undefined = parseWindGroup(body.join(" "));
     const period: TafPeriod = {
       from,
       to,
       change: h === "BASE" ? "BASE" : h.startsWith("FM") ? "FM" : h.startsWith("PROB") ? "PROB" : (h as TafPeriod["change"]),
-      wind,
+      wind: parseWindGroup(body.join(" ")),
+      text: h === "BASE" ? `${vp[0]} ${seg.body.join(" ")}`.trim() : [...seg.head, ...seg.body].join(" "),
     };
     if (h.startsWith("PROB")) {
       period.probability = Number(h.slice(4));
@@ -72,49 +72,76 @@ export function parseTaf(raw: string, ref: Date = new Date()): Taf {
     periods.push(period);
   }
 
-  // FM and BASE periods last until the next FM.
-  const fms = periods.filter((p) => p.change === "BASE" || p.change === "FM");
+  // BASE and FM groups last until the next FM group.
+  const fms = periods.filter((x) => x.change === "BASE" || x.change === "FM");
   for (let k = 0; k < fms.length - 1; k++) fms[k].to = fms[k + 1].from;
 
   return { raw: text, issuedAt, validFrom, validTo, periods };
 }
 
-export interface TafWinds {
-  prevailing?: { wind: Wind; description: string };
-  alternatives: { wind: Wind; description: string }[];
+const hhmm = (d: Date) => `${String(d.getUTCDate()).padStart(2, "0")}${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}`;
+
+function label(p: TafPeriod): string {
+  switch (p.change) {
+    case "BASE":
+      return "TAF base";
+    case "FM":
+      return `TAF FM${hhmm(p.from)}`;
+    case "PROB":
+      return `TAF PROB${p.probability}${p.tempo ? " TEMPO" : ""} ${p.text.match(/\d{4}\/\d{4}/)?.[0] ?? ""}`.trim();
+    default:
+      return `TAF ${p.change} ${p.text.match(/\d{4}\/\d{4}/)?.[0] ?? ""}`.trim();
+  }
 }
 
 /**
- * The winds a TAF forecasts at a given time.
- * prevailing: the BASE/FM period in force, replaced by a BECMG change once that change has started.
- * alternatives: TEMPO/PROB winds covering the time, and the old wind during a BECMG transition.
+ * The prevailing wind as a timeline: each BASE/FM group, cut by any BECMG change inside it.
+ * During a BECMG transition both the old and the new wind are possible, so they overlap there;
+ * after the transition only the new wind holds, until the next FM group.
  */
-export function tafWindsAt(taf: Taf, at: Date): TafWinds {
-  const t = at.getTime();
-  const covers = (p: TafPeriod) => p.from.getTime() <= t && t < p.to.getTime();
-  const alternatives: TafWinds["alternatives"] = [];
-
-  const main = taf.periods.filter((p) => (p.change === "BASE" || p.change === "FM") && covers(p)).pop();
-  if (!main) return { alternatives };
-  let prevailing = main.wind ? { wind: main.wind, description: `TAF ${main.change}` } : undefined;
-
-  // BECMG groups that started after the main period began and before `at`.
-  const becmgs = taf.periods
-    .filter((p) => p.change === "BECMG" && p.wind && p.from.getTime() >= main.from.getTime() && p.from.getTime() <= t)
-    .sort((a, b) => a.from.getTime() - b.from.getTime());
-  for (const b of becmgs) {
-    const inTransition = t < b.to.getTime();
-    if (inTransition && prevailing) {
-      alternatives.push({ wind: prevailing.wind, description: "TAF wind before BECMG change" });
+function prevailingTimeline(taf: Taf): WindScenario[] {
+  const out: WindScenario[] = [];
+  const mains = taf.periods.filter((p) => p.change === "BASE" || p.change === "FM");
+  for (const main of mains) {
+    if (!main.wind) continue;
+    let current: WindScenario = {
+      source: "TAF",
+      kind: "prevailing",
+      wind: main.wind,
+      label: label(main),
+      text: main.text,
+      from: main.from,
+      to: main.to,
+    };
+    const becmgs = taf.periods
+      .filter((p) => p.change === "BECMG" && p.wind && p.from >= main.from && p.from < main.to)
+      .sort((a, b) => a.from.getTime() - b.from.getTime());
+    for (const b of becmgs) {
+      current.to = new Date(Math.min(b.to.getTime(), main.to.getTime()));
+      out.push(current);
+      current = { source: "TAF", kind: "prevailing", wind: b.wind!, label: label(b), text: b.text, from: b.from, to: main.to };
     }
-    prevailing = { wind: b.wind!, description: inTransition ? "TAF BECMG (in transition)" : "TAF BECMG" };
+    out.push(current);
   }
+  return out;
+}
 
-  for (const p of taf.periods) {
-    if ((p.change === "TEMPO" || p.change === "PROB") && p.wind && covers(p)) {
-      const label = p.change === "PROB" ? `PROB${p.probability}${p.tempo ? " TEMPO" : ""}` : "TEMPO";
-      alternatives.push({ wind: p.wind, description: `TAF ${label}` });
-    }
-  }
-  return { prevailing, alternatives };
+/**
+ * Every wind the TAF gives for a time window: the prevailing wind(s) and every TEMPO / PROB
+ * group whose validity overlaps it. A group covers [from, to): it starts at its first minute
+ * and ends just before its last.
+ */
+export function tafWindScenarios(taf: Taf, windowFrom: Date, windowTo: Date): WindScenario[] {
+  const a = windowFrom.getTime();
+  const b = windowTo.getTime();
+  const overlaps = (s: { from?: Date; to?: Date }) => {
+    const f = s.from!.getTime();
+    const t = s.to!.getTime();
+    return a === b ? f <= a && a < t : f < b && t > a;
+  };
+  const prevailing = prevailingTimeline(taf).filter(overlaps);
+  const temporary: WindScenario[] = taf.periods
+    .filter((p) => (p.change === "TEMPO" || p.change === "PROB") && p.wind && overlaps(p))
+    .map((p) => ({ source: "TAF", kind: "temporary", wind: p.wind!, label: label(p), text: p.text, from: p.from, to: p.to }));
+  return [...prevailing, ...temporary];
 }

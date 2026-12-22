@@ -9,10 +9,11 @@ import type {
   Selection,
   Taf,
   Wind,
+  WindScenario,
 } from "./types";
 import { DEFAULT_LIMITS } from "./types";
 import { describeWind, steadyComponents, worstComponents } from "./wind";
-import { tafWindsAt } from "./taf";
+import { tafWindScenarios } from "./taf";
 import { interpretNotam, isActiveAt, restrictionApplies } from "./notam";
 import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
@@ -39,35 +40,44 @@ export function selectRunway(input: SelectionInput): Selection {
   const warnings: string[] = [];
 
   /* ---------- wind ---------- */
-  let windUsed: Selection["windUsed"];
-  const tempoWinds: Selection["tempoWinds"] = [];
+  // Every wind that can happen in the window: the METAR when it is recent, plus every TAF
+  // group (base, FM, BECMG, TEMPO, PROB) that overlaps the window.
+  const window = {
+    from: new Date(at.getTime() - limits.tafWindowMin * 60_000),
+    to: new Date(at.getTime() + limits.tafWindowMin * 60_000),
+  };
+  const windScenarios: WindScenario[] = [];
   const metarFresh =
     input.metar?.wind &&
     input.metar.observedAt &&
     Math.abs(at.getTime() - input.metar.observedAt.getTime()) <= METAR_WINDOW_MS;
-  const tafWinds = input.taf ? tafWindsAt(input.taf, at) : undefined;
-
   if (metarFresh) {
-    windUsed = {
+    windScenarios.push({
       source: "METAR",
+      kind: "prevailing",
       wind: input.metar!.wind!,
-      description: `METAR ${fmtUtc(input.metar!.observedAt)}: ${describeWind(input.metar!.wind!)}`,
-    };
-  } else if (tafWinds?.prevailing) {
-    windUsed = {
-      source: "TAF",
-      wind: tafWinds.prevailing.wind,
-      description: `${tafWinds.prevailing.description} at ${fmtUtc(at)}: ${describeWind(tafWinds.prevailing.wind)}`,
-    };
-  } else {
+      label: `METAR ${fmtUtc(input.metar!.observedAt)}`,
+      text: input.metar!.raw,
+      from: input.metar!.observedAt,
+    });
+  }
+  if (input.taf) windScenarios.push(...tafWindScenarios(input.taf, window.from, window.to));
+
+  // The wind shown as "the" wind: the METAR if recent, else the TAF prevailing wind at the time.
+  const atTime = input.taf ? tafWindScenarios(input.taf, at, at).find((w) => w.kind === "prevailing") : undefined;
+  const main = metarFresh ? windScenarios[0] : atTime;
+  let windUsed: Selection["windUsed"];
+  if (main) {
+    windUsed = { source: main.source, wind: main.wind, description: `${main.label}: ${describeWind(main.wind)}` };
+  } else if (windScenarios.length === 0) {
     warnings.push(
       input.metar || input.taf
         ? `No METAR within 90 minutes of ${fmtUtc(at)} and no TAF wind for that time: wind was not checked.`
         : "No weather available: wind was not checked, runways are ranked by length only.",
     );
   }
-  for (const alt of tafWinds?.alternatives ?? []) {
-    tempoWinds.push({ wind: alt.wind, description: `${alt.description}: ${describeWind(alt.wind)}` });
+  if (input.taf?.validTo && at > input.taf.validTo) {
+    warnings.push(`${fmtUtc(at)} is after the TAF ends (${fmtUtc(input.taf.validTo)}).`);
   }
 
   /* ---------- night ---------- */
@@ -130,25 +140,34 @@ export function selectRunway(input: SelectionInput): Selection {
       }
     }
 
-    if (windUsed) {
-      const worst = worstComponents(windUsed.wind, end.headingTrue, limits.useGusts);
-      a.components = worst;
-      a.steadyComponents = steadyComponents(windUsed.wind, end.headingTrue);
-      if (-worst.headwindKt > limits.maxTailwindKt) {
-        a.reasons.push(`Tailwind ${fmt(-worst.headwindKt)} kt over the ${limits.maxTailwindKt} kt limit`);
+    if (windScenarios.length) {
+      // Worst along the runway (least headwind) and worst across it, each with what caused it.
+      let along: { head: number; by: WindScenario } | undefined;
+      let across: { kt: number; from?: "left" | "right"; by: WindScenario } | undefined;
+      for (const sc of windScenarios) {
+        const c = worstComponents(sc.wind, end.headingTrue, limits.useGusts);
+        if (sc.kind === "temporary" && !limits.includeTemporary) {
+          const tail = Math.max(0, -c.headwindKt);
+          if (tail > limits.maxTailwindKt || c.crosswindKt > limits.maxCrosswindKt) {
+            a.warnings.push(`${sc.label} (${describeWind(sc.wind)}) would exceed the limits: tail ${fmt(tail)} / cross ${fmt(c.crosswindKt)} kt`);
+          }
+          continue;
+        }
+        if (!along || c.headwindKt < along.head) along = { head: c.headwindKt, by: sc };
+        if (!across || c.crosswindKt > across.kt) across = { kt: c.crosswindKt, from: c.crosswindFrom, by: sc };
       }
-      if (worst.crosswindKt > limits.maxCrosswindKt) {
-        a.reasons.push(`Crosswind ${fmt(worst.crosswindKt)} kt over the ${limits.maxCrosswindKt} kt limit`);
+      if (along && across) {
+        a.components = { headwindKt: along.head, crosswindKt: across.kt, crosswindFrom: across.from };
+        a.windDrivers = { tail: along.by.label, cross: across.by.label };
+        const tail = Math.max(0, -along.head);
+        if (tail > limits.maxTailwindKt) {
+          a.reasons.push(`Tailwind ${fmt(tail)} kt over the ${limits.maxTailwindKt} kt limit (${along.by.label}: ${describeWind(along.by.wind)})`);
+        }
+        if (across.kt > limits.maxCrosswindKt) {
+          a.reasons.push(`Crosswind ${fmt(across.kt)} kt over the ${limits.maxCrosswindKt} kt limit (${across.by.label}: ${describeWind(across.by.wind)})`);
+        }
       }
-    }
-    for (const t of tempoWinds) {
-      const c = worstComponents(t.wind, end.headingTrue, limits.useGusts);
-      if (!a.tempoComponents || c.crosswindKt > a.tempoComponents.crosswindKt || c.headwindKt < a.tempoComponents.headwindKt) {
-        a.tempoComponents = c;
-      }
-      if (-c.headwindKt > limits.maxTailwindKt || c.crosswindKt > limits.maxCrosswindKt) {
-        a.warnings.push(`${t.description} would exceed limits (tail ${fmt(Math.max(0, -c.headwindKt))} / cross ${fmt(c.crosswindKt)} kt)`);
-      }
+      if (windUsed) a.steadyComponents = steadyComponents(windUsed.wind, end.headingTrue);
     }
 
     a.usable = a.reasons.length === 0;
@@ -179,7 +198,8 @@ export function selectRunway(input: SelectionInput): Selection {
     isNight,
     limits,
     windUsed,
-    tempoWinds,
+    windScenarios,
+    window,
     recommended,
     ranked,
     aerodromeClosed: adClosed ? { notamId: adClosed.notamId, text: adClosed.text } : undefined,

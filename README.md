@@ -38,7 +38,7 @@ repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 ### API
 
 ```
-GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=25&gusts=1
+GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=25&gusts=1&tafWindow=60&tempo=1
 POST /api/runway   { "icao": "UBBB", "op": "departure", "metar": "...", "taf": "...", "notams": "..." }
 ```
 
@@ -69,11 +69,19 @@ the app still answers and says what was not checked. The server needs outbound H
 | Max tailwind | 10 kt | Usual certified limit for transport jets. |
 | Max crosswind | 25 kt | Conservative for a dry runway across common airliners. Set your type and company limit, lower for wet or contaminated runways. |
 | Gusts | counted | Components use the gust speed when there is one. |
+| TAF window | ±60 min | Groups overlapping this window around ETD/ETA are checked. 0 means the exact time only. |
+| TEMPO / PROB | counted | They reject a runway like the prevailing wind does. Can be set to warn only. |
 
-- **Which wind**: the METAR if it is within 90 minutes of the time asked; otherwise the TAF period in
-  force at that time (FM, BECMG after it starts). TEMPO and PROB winds, and the old wind during a
-  BECMG transition, are checked too and give a warning when they would exceed the limits; they do
-  not reject a runway.
+- **Which wind**: every wind the weather gives in a window around the time asked (ETD for a
+  departure, ETA for an arrival), ±60 minutes by default:
+  - the METAR, if it was observed within 90 minutes of that time;
+  - every TAF group that overlaps the window: the base forecast, FM groups (each lasts until the
+    next FM), BECMG (during the change both the old and the new wind count, after it only the
+    new one), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO. A group covers its start time but not its
+    end time, so `TEMPO 2212/2214` is over at 14:00Z.
+  Each runway is checked against the worst of these, along and across the runway separately, and
+  the table shows which METAR or TAF group gave that worst case. TEMPO and PROB groups count
+  against the limits by default; untick "Count TEMPO / PROB in limits" to make them warnings only.
 - **VRB wind** is taken as coming from anywhere: its full speed is both tailwind and crosswind.
   `dddVddd` arcs are checked in 5° steps.
 - **Night** is ICAO night: sun more than 6° below the horizon (between evening and morning civil

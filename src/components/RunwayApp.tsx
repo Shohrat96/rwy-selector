@@ -13,6 +13,8 @@ export function RunwayApp() {
   const [maxTail, setMaxTail] = useState("10");
   const [maxCross, setMaxCross] = useState("25");
   const [gusts, setGusts] = useState(true);
+  const [tafWindow, setTafWindow] = useState("60");
+  const [tempo, setTempo] = useState(true);
   const [showPaste, setShowPaste] = useState(false);
   const [metar, setMetar] = useState("");
   const [taf, setTaf] = useState("");
@@ -33,6 +35,8 @@ export function RunwayApp() {
         maxTail,
         maxCross,
         gusts,
+        tafWindow,
+        tempo,
         metar: showPaste ? metar : undefined,
         taf: showPaste ? taf : undefined,
         notams: showPaste ? notams : undefined,
@@ -107,9 +111,17 @@ export function RunwayApp() {
                 <span className="font-medium">Max crosswind (kt)</span>
                 <Input type="number" min={0} max={60} value={maxCross} onChange={(e) => setMaxCross(e.target.value)} className="w-28" />
               </label>
+              <label className="space-y-1">
+                <span className="font-medium">TAF window ± min</span>
+                <Input type="number" min={0} max={360} value={tafWindow} onChange={(e) => setTafWindow(e.target.value)} className="w-28" />
+              </label>
               <label className="flex h-9 items-center gap-2">
                 <input type="checkbox" checked={gusts} onChange={(e) => setGusts(e.target.checked)} />
                 Count gusts
+              </label>
+              <label className="flex h-9 items-center gap-2">
+                <input type="checkbox" checked={tempo} onChange={(e) => setTempo(e.target.checked)} />
+                Count TEMPO / PROB in limits
               </label>
               <Button type="button" variant="ghost" onClick={() => setShowPaste((s) => !s)}>
                 {showPaste ? "Use live data only" : "Paste METAR / TAF / NOTAMs"}

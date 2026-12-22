@@ -15,7 +15,7 @@ async function handle(params: Record<string, unknown>) {
   }
 }
 
-/** GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=25&gusts=1 */
+/** GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=25&gusts=1&tafWindow=60&tempo=1 */
 export async function GET(req: Request) {
   return handle(Object.fromEntries(new URL(req.url).searchParams));
 }

@@ -1,0 +1,5 @@
+/**
+ * A made-up TAF in real format, for the change groups the live TAFs of 22 Dec 2026 did not have.
+ */
+export const PROB_TAF =
+  "TAF UBBB 221700Z 2218/2324 16010KT 9999 SCT030 PROB30 2220/2302 34018G30KT 3000 SHRA PROB40 TEMPO 2304/2308 36025G35KT 2000 TSRA FM231200 20008KT CAVOK";

@@ -26,6 +26,12 @@ export function toBriefingRequest(p: Record<string, unknown>): BriefingRequest {
     if (!(cross >= 0 && cross <= 60)) throw new BadRequest("maxCross must be 0–60 kt");
     limits.maxCrosswindKt = cross;
   }
+  const win = n(p.tafWindow);
+  if (win !== undefined) {
+    if (!(win >= 0 && win <= 360)) throw new BadRequest("tafWindow must be 0–360 minutes");
+    limits.tafWindowMin = win;
+  }
+  if (p.tempo !== undefined) limits.includeTemporary = !["0", "false", "no"].includes(String(p.tempo).toLowerCase());
   if (p.gusts !== undefined) limits.useGusts = !["0", "false", "no"].includes(String(p.gusts).toLowerCase());
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.slice(0, 200_000) : undefined);
   const pasted = { metar: str(p.metar), taf: str(p.taf), notams: str(p.notams) };

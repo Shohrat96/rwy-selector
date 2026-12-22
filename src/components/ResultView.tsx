@@ -10,9 +10,10 @@ export interface BriefingJson {
     operation: "departure" | "arrival";
     at: string;
     isNight?: boolean;
-    limits: { maxTailwindKt: number; maxCrosswindKt: number; useGusts: boolean };
+    limits: { maxTailwindKt: number; maxCrosswindKt: number; useGusts: boolean; includeTemporary: boolean; tafWindowMin: number };
     windUsed?: { source: string; description: string };
-    tempoWinds: { description: string }[];
+    windScenarios: { source: string; kind: "prevailing" | "temporary"; label: string; text: string; from?: string; to?: string }[];
+    window: { from: string; to: string };
     recommended?: EndAssessment;
     ranked: EndAssessment[];
     aerodromeClosed?: { notamId: string; text: string };
@@ -54,7 +55,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
               <div className="text-4xl font-semibold">RWY {rec.end.ident}</div>
               <div className="text-sm">
                 {rec.end.lengthFt.toLocaleString()} ft ({Math.round(rec.end.lengthFt * 0.3048).toLocaleString()} m)
-                {rec.components ? <> · {wind(rec.components)}</> : null}
+                {rec.components ? <> · worst case {wind(rec.components)}</> : null}
               </div>
             </div>
           ) : (
@@ -63,13 +64,26 @@ export function ResultView({ data }: { data: BriefingJson }) {
           <div className="text-sm">
             <span className="font-medium">Wind: </span>
             {s.windUsed ? s.windUsed.description : "not checked"}
-            {s.tempoWinds.map((t, i) => (
-              <div key={i} className="text-muted-foreground">Also forecast: {t.description}</div>
-            ))}
+          </div>
+          <div className="text-sm">
+            <div className="font-medium">
+              Weather checked {hm(s.window.from)} to {hm(s.window.to)}
+            </div>
+            <ul className="mt-1 space-y-1">
+              {s.windScenarios.map((w, i) => (
+                <li key={i} className="flex flex-wrap items-baseline gap-2">
+                  <Badge variant={w.kind === "temporary" ? "outline" : "secondary"}>
+                    {w.kind === "temporary" ? (s.limits.includeTemporary ? "temporary, counted" : "temporary, warning only") : "prevailing"}
+                  </Badge>
+                  <span className="font-mono text-xs">{w.text}</span>
+                </li>
+              ))}
+              {s.windScenarios.length === 0 && <li className="text-muted-foreground">No METAR or TAF wind for this time.</li>}
+            </ul>
           </div>
           <div className="text-muted-foreground text-xs">
             Limits: tailwind {s.limits.maxTailwindKt} kt, crosswind {s.limits.maxCrosswindKt} kt, gusts{" "}
-            {s.limits.useGusts ? "counted" : "not counted"}.
+            {s.limits.useGusts ? "counted" : "not counted"}, TAF window ±{s.limits.tafWindowMin} min.
           </div>
           {s.warnings.map((w, i) => (
             <p key={i} className="text-destructive text-sm">⚠ {w}</p>
@@ -96,7 +110,16 @@ export function ResultView({ data }: { data: BriefingJson }) {
                 <tr key={r.end.ident} className="border-t align-top">
                   <td className="py-2 pr-3 font-mono font-medium">{r.end.ident}</td>
                   <td className="pr-3 whitespace-nowrap">{r.end.lengthFt.toLocaleString()} ft</td>
-                  <td className="pr-3 whitespace-nowrap">{r.components ? wind(r.components) : "—"}</td>
+                  <td className="pr-3">
+                    <div className="whitespace-nowrap">{r.components ? wind(r.components) : "—"}</div>
+                    {r.windDrivers && (
+                      <div className="text-muted-foreground text-xs">
+                        {r.windDrivers.tail === r.windDrivers.cross
+                          ? `from ${r.windDrivers.tail}`
+                          : `along: ${r.windDrivers.tail} · across: ${r.windDrivers.cross}`}
+                      </div>
+                    )}
+                  </td>
                   <td className="space-y-1 py-2">
                     <Badge variant={r.usable ? "default" : "destructive"}>{r.usable ? "usable" : "not usable"}</Badge>
                     {r.reasons.map((x, i) => <div key={i} className="text-destructive">✗ {x}</div>)}
@@ -144,4 +167,8 @@ function wind(c: WindComponents): string {
   const along = c.headwindKt >= 0 ? `${c.headwindKt} kt head` : `${-c.headwindKt} kt tail`;
   const across = c.crosswindKt ? `${c.crosswindKt} kt cross${c.crosswindFrom ? ` from ${c.crosswindFrom}` : ""}` : "no cross";
   return `${along}, ${across}`;
+}
+
+function hm(iso: string): string {
+  return iso.slice(0, 16).replace("T", " ") + "Z";
 }

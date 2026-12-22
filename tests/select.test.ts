@@ -101,3 +101,36 @@ describe("UGTB, real data (calm)", () => {
     expect(s.ranked.find((r) => r.end.ident === "13L")!.usable).toBe(false);
   });
 });
+
+describe("full TAF: TEMPO and PROB groups count against the limits", () => {
+  const base = {
+    icao: "UBBB",
+    operation: "departure" as const,
+    at: new Date("2026-12-23T06:00:00Z"), // METAR is too old, the TAF decides
+    runways: index.get("UBBB")!,
+    taf: parseTaf("TAF UBBB 221700Z 2218/2324 16010KT 9999 SCT030 PROB30 2220/2302 34018G30KT 3000 SHRA PROB40 TEMPO 2304/2308 36025G35KT 2000 TSRA FM231200 20008KT CAVOK", CAPTURED_AT),
+    notams: [],
+  };
+
+  it("a PROB40 TEMPO northerly rules out 16 and 17, so 34 is picked", () => {
+    const s = selectRunway(base);
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base", "TAF PROB40 TEMPO 2304/2308"]);
+    const r16 = s.ranked.find((r) => r.end.ident === "16")!;
+    expect(r16.usable).toBe(false);
+    expect(r16.reasons[0]).toMatch(/Tailwind .* \(TAF PROB40 TEMPO 2304\/2308/);
+    expect(s.recommended?.end.ident).toBe("34");
+    expect(s.recommended?.windDrivers).toEqual({ tail: "TAF base", cross: "TAF PROB40 TEMPO 2304/2308" });
+  });
+
+  it("with TEMPO/PROB set to warn only, 16 stays usable with a warning", () => {
+    const s = selectRunway({ ...base, limits: { includeTemporary: false } });
+    expect(s.recommended?.end.ident).toBe("16");
+    expect(s.recommended?.warnings.join(" ")).toMatch(/PROB40 TEMPO .* would exceed/);
+  });
+
+  it("with a recent METAR, the TAF groups around that time still count", () => {
+    const s = ubbb("", UBBB.metar, new Date("2026-12-22T16:12:00Z"));
+    // Window 15:12–17:12Z: the old base wind holds until the BECMG ends at 16Z.
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["METAR 2026-12-22 16:00Z", "TAF base", "TAF BECMG 2214/2216"]);
+  });
+});

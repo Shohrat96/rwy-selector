@@ -37,6 +37,22 @@ export interface TafPeriod {
   /** For PROB30 TEMPO and similar. */
   tempo?: boolean;
   wind?: Wind;
+  /** The group as written, e.g. "TEMPO 2218/2305 12005KT 3000 BR BKN005". */
+  text: string;
+}
+
+/** One wind the weather says can happen around the time asked. */
+export interface WindScenario {
+  source: "METAR" | "TAF";
+  /** prevailing: METAR, TAF base, FM, BECMG. temporary: TEMPO, PROB30/40. */
+  kind: "prevailing" | "temporary";
+  wind: Wind;
+  /** Short name, e.g. "TAF TEMPO 2218/2305". */
+  label: string;
+  /** The group or report as written. */
+  text: string;
+  from?: Date;
+  to?: Date;
 }
 
 export interface Metar {
@@ -98,12 +114,18 @@ export interface Limits {
   maxCrosswindKt: number;
   /** Count gusts in the components (conservative). */
   useGusts: boolean;
+  /** TEMPO and PROB groups count against the limits (otherwise they only warn). */
+  includeTemporary: boolean;
+  /** Minutes either side of the time asked in which TAF groups count (planning window). */
+  tafWindowMin: number;
 }
 
 export const DEFAULT_LIMITS: Limits = {
   maxTailwindKt: 10,
   maxCrosswindKt: 25,
   useGusts: true,
+  includeTemporary: true,
+  tafWindowMin: 60,
 };
 
 export interface WindComponents {
@@ -122,7 +144,8 @@ export interface EndAssessment {
   components?: WindComponents;
   /** Components for the steady wind, for display. */
   steadyComponents?: WindComponents;
-  tempoComponents?: WindComponents;
+  /** Which weather item gave the worst tailwind and the worst crosswind. */
+  windDrivers?: { tail?: string; cross?: string };
   landingDistanceFt?: number; // length minus displaced threshold, rough LDA
   notamIds: string[];
 }
@@ -134,7 +157,9 @@ export interface Selection {
   isNight?: boolean;
   limits: Limits;
   windUsed?: { source: "METAR" | "TAF"; wind: Wind; description: string };
-  tempoWinds: { wind: Wind; description: string }[];
+  /** Every wind considered in the window, prevailing and temporary. */
+  windScenarios: WindScenario[];
+  window: { from: Date; to: Date };
   recommended?: EndAssessment;
   ranked: EndAssessment[]; // usable first, best first
   aerodromeClosed?: { notamId: string; text: string };

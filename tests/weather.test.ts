@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { parseMetar } from "@/lib/core/metar";
-import { parseTaf, tafWindsAt } from "@/lib/core/taf";
+import { parseTaf, tafWindScenarios } from "@/lib/core/taf";
 import { CAPTURED_AT, KJFK, UBBB } from "./fixtures/live-2026-12-22";
+import { PROB_TAF } from "./fixtures/taf-groups";
+
+const t = (iso: string) => new Date(iso);
+const at = (taf: ReturnType<typeof parseTaf>, iso: string, windowMin = 0) =>
+  tafWindScenarios(taf, new Date(t(iso).getTime() - windowMin * 60_000), new Date(t(iso).getTime() + windowMin * 60_000));
+const labels = (s: ReturnType<typeof at>) => s.map((x) => x.label);
 
 describe("METAR", () => {
   it("reads the wind and time of a real report", () => {
@@ -15,27 +21,85 @@ describe("METAR", () => {
   });
 });
 
-describe("TAF", () => {
-  it("applies a finished BECMG change and lists a TEMPO", () => {
+describe("TAF parsing", () => {
+  it("splits every change group with its own validity and text", () => {
     const taf = parseTaf(UBBB.taf, CAPTURED_AT);
     expect(taf.validFrom?.toISOString()).toBe("2026-12-22T12:00:00.000Z");
     expect(taf.validTo?.toISOString()).toBe("2026-12-23T12:00:00.000Z");
-    const w = tafWindsAt(taf, new Date("2026-12-22T21:00:00Z"));
-    expect(w.prevailing?.wind).toMatchObject({ directionTrue: 90, speedKt: 5 });
-    expect(w.alternatives.map((a) => a.description)).toContain("TAF TEMPO");
-    expect(w.alternatives[0].wind.isVariable).toBe(true);
+    expect(taf.periods.map((p) => p.change)).toEqual(["BASE", "TEMPO", "BECMG", "TEMPO", "BECMG"]);
+    expect(taf.periods[3].text).toBe("TEMPO 2220/2305 VRB04KT 3000 BR SCT005");
+    expect(taf.periods[3].to.toISOString()).toBe("2026-12-23T05:00:00.000Z");
   });
 
-  it("follows FM groups", () => {
-    const taf = parseTaf(KJFK.taf, CAPTURED_AT);
-    const w = tafWindsAt(taf, new Date("2026-12-23T17:30:00Z"));
-    expect(w.prevailing?.wind).toMatchObject({ directionTrue: 150, speedKt: 17, gustKt: 26 });
+  it("reads PROB30, PROB40 TEMPO and FM groups", () => {
+    const taf = parseTaf(PROB_TAF, CAPTURED_AT);
+    expect(taf.periods.map((p) => [p.change, p.probability ?? null, p.tempo ?? false])).toEqual([
+      ["BASE", null, false],
+      ["PROB", 30, false],
+      ["PROB", 40, true],
+      ["FM", null, false],
+    ]);
+    // The base forecast ends where the FM group starts.
+    expect(taf.periods[0].to.toISOString()).toBe("2026-12-23T12:00:00.000Z");
+  });
+});
+
+describe("TAF groups at a time (UBBB, real TAF 221103Z)", () => {
+  const taf = parseTaf(UBBB.taf, CAPTURED_AT);
+
+  it("after a finished BECMG: only the new wind, plus a TEMPO in force", () => {
+    const s = at(taf, "2026-12-22T21:00:00Z");
+    expect(labels(s)).toEqual(["TAF BECMG 2214/2216", "TAF TEMPO 2220/2305"]);
+    expect(s[0].wind).toMatchObject({ directionTrue: 90, speedKt: 5 });
+    expect(s[1]).toMatchObject({ kind: "temporary" });
+    expect(s[1].wind.isVariable).toBe(true);
   });
 
-  it("keeps the old wind as an alternative during a BECMG transition", () => {
-    const taf = parseTaf(UBBB.taf, CAPTURED_AT);
-    const w = tafWindsAt(taf, new Date("2026-12-23T07:00:00Z"));
-    expect(w.prevailing?.wind).toMatchObject({ directionTrue: 130, speedKt: 12 });
-    expect(w.alternatives.some((a) => a.description.includes("before BECMG"))).toBe(true);
+  it("during a BECMG transition: both the old and the new wind", () => {
+    expect(labels(at(taf, "2026-12-22T15:00:00Z"))).toEqual(["TAF base", "TAF BECMG 2214/2216"]);
+  });
+
+  it("a group's end time is not part of it", () => {
+    expect(labels(at(taf, "2026-12-22T13:59:00Z"))).toContain("TAF TEMPO 2212/2214");
+    expect(labels(at(taf, "2026-12-22T14:00:00Z"))).not.toContain("TAF TEMPO 2212/2214");
+    expect(labels(at(taf, "2026-12-22T14:00:00Z"))).toContain("TAF BECMG 2214/2216");
+  });
+
+  it("a ±60 minute window picks up groups that start or end close by", () => {
+    expect(labels(at(taf, "2026-12-22T19:30:00Z"))).not.toContain("TAF TEMPO 2220/2305");
+    expect(labels(at(taf, "2026-12-22T19:30:00Z", 60))).toContain("TAF TEMPO 2220/2305");
+  });
+});
+
+describe("TAF FM groups (KJFK, real TAF 221430Z)", () => {
+  const taf = parseTaf(KJFK.taf, CAPTURED_AT);
+
+  it("an FM group starts at its own minute and ends the one before", () => {
+    const s = at(taf, "2026-12-23T17:00:00Z");
+    expect(labels(s)).toEqual(["TAF FM231700"]);
+    expect(s[0].wind).toMatchObject({ directionTrue: 150, speedKt: 17, gustKt: 26 });
+    expect(labels(at(taf, "2026-12-23T16:59:00Z"))).toEqual(["TAF FM231400"]);
+  });
+
+  it("a TEMPO inside the base period", () => {
+    expect(labels(at(taf, "2026-12-22T16:00:00Z"))).toEqual(["TAF base", "TAF TEMPO 2215/2217"]);
+  });
+});
+
+describe("TAF PROB groups", () => {
+  const taf = parseTaf(PROB_TAF, CAPTURED_AT);
+
+  it("PROB30 overnight", () => {
+    const s = at(taf, "2026-12-22T23:00:00Z");
+    expect(labels(s)).toEqual(["TAF base", "TAF PROB30 2220/2302"]);
+    expect(s[1].wind).toMatchObject({ directionTrue: 340, speedKt: 18, gustKt: 30 });
+  });
+
+  it("PROB40 TEMPO in the morning", () => {
+    expect(labels(at(taf, "2026-12-23T06:00:00Z"))).toEqual(["TAF base", "TAF PROB40 TEMPO 2304/2308"]);
+  });
+
+  it("FM replaces everything after it", () => {
+    expect(labels(at(taf, "2026-12-23T12:00:00Z"))).toEqual(["TAF FM231200"]);
   });
 });
