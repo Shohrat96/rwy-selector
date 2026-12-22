@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { DEFAULT_LIMITS } from "./types";
 import { describeWind, steadyComponents, worstComponents } from "./wind";
-import { tafGroupDecisions, tafWindScenarios } from "./taf";
+import { bySpeed, tafGroupDecisions, tafWindScenarios, type BecmgClassifier } from "./taf";
 import { interpretNotam, isActiveAt, restrictionApplies } from "./notam";
 import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
@@ -29,6 +29,28 @@ export interface SelectionInput {
   limits?: Partial<Limits>;
   /** Fallback position for the night calculation. */
   position?: { lat: number; lon: number };
+}
+
+/**
+ * OM-A rule for BECMG, judged on one runway end: a change is a deterioration if the wind or gust
+ * gets stronger, or the tailwind or crosswind on that end grows; an improvement if none of these
+ * grows and at least one shrinks. Better in one way and worse in another counts as both (mixed).
+ * With a variable or calm wind on either side the direction is unknown, so wind strength decides.
+ */
+export function classifierFor(headingTrue: number, useGusts: boolean): BecmgClassifier {
+  return (before, after) => {
+    const directional = (w: Wind) => w.directionTrue !== null && !w.isVariable && !w.isCalm;
+    if (!directional(before) || !directional(after)) return bySpeed(before, after);
+    const peak = (w: Wind) => (useGusts ? Math.max(w.speedKt, w.gustKt ?? 0) : w.speedKt);
+    const b = worstComponents(before, headingTrue, useGusts);
+    const a = worstComponents(after, headingTrue, useGusts);
+    const eps = 0.05;
+    const tailB = Math.max(0, -b.headwindKt);
+    const tailA = Math.max(0, -a.headwindKt);
+    const worse = peak(after) > peak(before) || tailA > tailB + eps || a.crosswindKt > b.crosswindKt + eps;
+    const better = peak(after) < peak(before) || tailA < tailB - eps || a.crosswindKt < b.crosswindKt - eps;
+    return worse && better ? "mixed" : worse ? "deterioration" : better ? "improvement" : "same";
+  };
 }
 
 /** METAR wind is used when the time asked for is this close to the observation. */
@@ -61,7 +83,19 @@ export function selectRunway(input: SelectionInput): Selection {
       from: input.metar!.observedAt,
     });
   }
-  if (input.taf) windScenarios.push(...tafWindScenarios(input.taf, window.from, window.to));
+  const metarScenarios = [...windScenarios];
+  // TAF winds per runway end: the BECMG rule can differ from one end to the other.
+  const endScenarios = new Map<string, WindScenario[]>();
+  for (const end of input.runways) {
+    const taf = input.taf ? tafWindScenarios(input.taf, window.from, window.to, classifierFor(end.headingTrue, limits.useGusts)) : [];
+    endScenarios.set(end.ident, [...metarScenarios, ...taf]);
+    for (const sc of taf) {
+      if (!windScenarios.some((w) => w.label === sc.label && w.from?.getTime() === sc.from?.getTime() && w.to?.getTime() === sc.to?.getTime())) {
+        windScenarios.push(sc);
+      }
+    }
+  }
+  if (input.runways.length === 0 && input.taf) windScenarios.push(...tafWindScenarios(input.taf, window.from, window.to));
 
   const weather: Selection["weather"] = {};
   if (input.metar) {
@@ -84,7 +118,12 @@ export function selectRunway(input: SelectionInput): Selection {
       issuedAt: input.taf.issuedAt,
       validFrom: input.taf.validFrom,
       validTo: input.taf.validTo,
-      groups: tafGroupDecisions(input.taf, window.from, window.to),
+      groups: tafGroupDecisions(
+        input.taf,
+        window.from,
+        window.to,
+        input.runways.map((e) => ({ ident: e.ident, classify: classifierFor(e.headingTrue, limits.useGusts) })),
+      ),
     };
   }
 
@@ -165,11 +204,12 @@ export function selectRunway(input: SelectionInput): Selection {
       }
     }
 
-    if (windScenarios.length) {
+    const scenariosHere = endScenarios.get(end.ident) ?? windScenarios;
+    if (scenariosHere.length) {
       // Worst along the runway (least headwind) and worst across it, each with what caused it.
       let along: { head: number; by: WindScenario } | undefined;
       let across: { kt: number; from?: "left" | "right"; by: WindScenario } | undefined;
-      for (const sc of windScenarios) {
+      for (const sc of scenariosHere) {
         const c = worstComponents(sc.wind, end.headingTrue, limits.useGusts);
         if (sc.kind === "temporary" && !limits.includeTemporary) {
           const tail = Math.max(0, -c.headwindKt);

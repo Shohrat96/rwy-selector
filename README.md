@@ -78,8 +78,11 @@ the app still answers and says what was not checked. The server needs outbound H
   departure, ETA for an arrival), ±60 minutes by default:
   - the METAR, if it was observed within 90 minutes of that time;
   - every TAF group that overlaps the window: the base forecast, FM groups (each lasts until the
-    next FM), BECMG (during the change both the old and the new wind count, after it only the
-    new one), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO. A group covers its start time but not its
+    next FM), BECMG (OM-A rule, judged per runway end: a deterioration, meaning a stronger wind or
+    gust or a bigger tailwind or crosswind on that end, counts from the start of the change; an
+    improvement counts from the end of the change, and the old wind holds until then; a change
+    that is better in one way and worse in another counts both winds during the change; with a
+    VRB or calm wind on either side the direction is unknown, so wind strength alone decides), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO. A group covers its start time but not its
     end time, so `TEMPO 2212/2214` is over at 14:00Z.
   The page shows the full METAR and TAF, and a table with every TAF group: when it is in force
   (Z), whether it was used, and why (overlaps the window, ended before it, starts after it,

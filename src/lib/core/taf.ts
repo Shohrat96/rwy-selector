@@ -94,12 +94,28 @@ function label(p: TafPeriod): string {
   }
 }
 
+export type BecmgRule = "deterioration" | "improvement" | "mixed" | "same";
+
+/** Decides whether a BECMG change makes the wind worse or better. */
+export type BecmgClassifier = (before: Wind, after: Wind) => BecmgRule;
+
+const peak = (w: Wind) => Math.max(w.speedKt, w.gustKt ?? 0);
+
+/**
+ * The OM-A rule by wind speed alone: stronger wind or gust is a deterioration, weaker an improvement.
+ * Used for the "expected" wind and wherever no runway is in view.
+ */
+export const bySpeed: BecmgClassifier = (before, after) =>
+  peak(after) > peak(before) ? "deterioration" : peak(after) < peak(before) ? "improvement" : "same";
+
 /**
  * The prevailing wind as a timeline: each BASE/FM group, cut by any BECMG change inside it.
- * During a BECMG transition both the old and the new wind are possible, so they overlap there;
- * after the transition only the new wind holds, until the next FM group.
+ * A BECMG that makes things worse applies from the start of its change period; one that makes
+ * them better applies only from the end, and the wind before it holds until then. A mixed
+ * change (better in one way, worse in another) is treated as both: the old wind holds until
+ * the end and the new one counts from the start.
  */
-function prevailingTimeline(taf: Taf): WindScenario[] {
+function prevailingTimeline(taf: Taf, classify: BecmgClassifier): WindScenario[] {
   const out: WindScenario[] = [];
   const mains = taf.periods.filter((p) => p.change === "BASE" || p.change === "FM");
   for (const main of mains) {
@@ -117,21 +133,40 @@ function prevailingTimeline(taf: Taf): WindScenario[] {
       .filter((p) => p.change === "BECMG" && p.wind && p.from >= main.from && p.from < main.to)
       .sort((a, b) => a.from.getTime() - b.from.getTime());
     for (const b of becmgs) {
-      current.to = new Date(Math.min(b.to.getTime(), main.to.getTime()));
+      const rule = classify(current.wind, b.wind!);
+      const end = new Date(Math.min(b.to.getTime(), main.to.getTime()));
+      const oldUntil = rule === "improvement" || rule === "mixed" ? end : b.from;
+      const newFrom = rule === "improvement" ? end : b.from;
+      current.to = new Date(Math.max(current.from!.getTime(), Math.min(current.to!.getTime(), oldUntil.getTime())));
       out.push(current);
-      current = { source: "TAF", kind: "prevailing", wind: b.wind!, label: label(b), text: b.text, from: b.from, to: main.to };
+      current = {
+        source: "TAF",
+        kind: "prevailing",
+        wind: b.wind!,
+        label: label(b),
+        text: b.text,
+        from: newFrom,
+        to: main.to,
+        becmgRule: rule,
+      };
     }
     out.push(current);
   }
-  return out;
+  return out.filter((s) => s.to!.getTime() > s.from!.getTime());
 }
 
 /**
  * Every wind the TAF gives for a time window: the prevailing wind(s) and every TEMPO / PROB
  * group whose validity overlaps it. A group covers [from, to): it starts at its first minute
- * and ends just before its last.
+ * and ends just before its last. `classify` decides, per BECMG, whether it is a deterioration
+ * (applies from its start) or an improvement (applies from its end).
  */
-export function tafWindScenarios(taf: Taf, windowFrom: Date, windowTo: Date): WindScenario[] {
+export function tafWindScenarios(
+  taf: Taf,
+  windowFrom: Date,
+  windowTo: Date,
+  classify: BecmgClassifier = bySpeed,
+): WindScenario[] {
   const a = windowFrom.getTime();
   const b = windowTo.getTime();
   const overlaps = (s: { from?: Date; to?: Date }) => {
@@ -139,7 +174,7 @@ export function tafWindScenarios(taf: Taf, windowFrom: Date, windowTo: Date): Wi
     const t = s.to!.getTime();
     return a === b ? f <= a && a < t : f < b && t > a;
   };
-  const prevailing = prevailingTimeline(taf).filter(overlaps);
+  const prevailing = prevailingTimeline(taf, classify).filter(overlaps);
   const temporary: WindScenario[] = taf.periods
     .filter((p) => (p.change === "TEMPO" || p.change === "PROB") && p.wind && overlaps(p))
     .map((p) => ({ source: "TAF", kind: "temporary", wind: p.wind!, label: label(p), text: p.text, from: p.from, to: p.to }));
@@ -163,17 +198,27 @@ const z = (d: Date) =>
 /**
  * For every group of the TAF: does it count for this window, and why (or why not).
  */
-export function tafGroupDecisions(taf: Taf, windowFrom: Date, windowTo: Date): TafGroupDecision[] {
+export function tafGroupDecisions(
+  taf: Taf,
+  windowFrom: Date,
+  windowTo: Date,
+  /** Per runway end: how a BECMG change is judged on that end. Without it, wind speed alone. */
+  ends: { ident: string; classify: BecmgClassifier }[] = [],
+): TafGroupDecision[] {
   const a = windowFrom.getTime();
   const b = windowTo.getTime();
   const win = a === b ? `the time asked, ${z(windowFrom)}` : `the window ${z(windowFrom)}–${z(windowTo)}`;
-  const timeline = prevailingTimeline(taf);
+  const overlapsWin = (f: number, t: number) => (a === b ? f <= a && a < t : f < b && t > a);
+  const shown = prevailingTimeline(taf, bySpeed);
+  const perEnd = (ends.length ? ends : [{ ident: "", classify: bySpeed }]).map((e) => ({
+    ...e,
+    timeline: prevailingTimeline(taf, e.classify),
+  }));
   const out: TafGroupDecision[] = [];
 
   for (const p of taf.periods) {
     const kind = p.change === "TEMPO" || p.change === "PROB" ? "temporary" : "prevailing";
-    // Effective span: from the timeline for prevailing groups (BECMG cuts the wind before it).
-    const span = kind === "prevailing" ? timeline.find((s) => s.text === p.text) : undefined;
+    const span = kind === "prevailing" ? shown.find((s) => s.text === p.text) : undefined;
     const from = span?.from ?? p.from;
     const to = span?.to ?? p.to;
     const base = { label: label(p), text: p.text, kind, from, to } as const;
@@ -181,21 +226,46 @@ export function tafGroupDecisions(taf: Taf, windowFrom: Date, windowTo: Date): T
       out.push({ ...base, applies: false, reason: "Gives no wind, so the wind before it still holds" });
       continue;
     }
+
+    // BECMG: say which rule applied, per runway end.
+    let rule = "";
+    if (p.change === "BECMG") {
+      const groups = new Map<BecmgRule, string[]>();
+      for (const e of perEnd) {
+        const seg = e.timeline.find((s) => s.text === p.text);
+        const r = seg?.becmgRule ?? "same";
+        groups.set(r, [...(groups.get(r) ?? []), e.ident]);
+      }
+      const parts = [...groups.entries()].map(([r, ids]) => {
+        const who = ids.filter(Boolean).length ? ` for RWY ${ids.join(", ")}` : "";
+        switch (r) {
+          case "improvement":
+            return `Improvement${who}: counts from the end of the change, ${z(p.to)}; the wind before it holds until then`;
+          case "deterioration":
+            return `Deterioration${who}: counts from the start of the change, ${z(p.from)}`;
+          case "mixed":
+            return `Better in one way and worse in another${who}: both the old and the new wind count during the change, ${z(p.from)}–${z(p.to)}`;
+          default:
+            return `No change in wind strength${who}: counts from ${z(p.from)}`;
+        }
+      });
+      rule = ". " + parts.join(". ");
+    }
+
+    // Used if it overlaps the window for any runway end.
+    const spans = kind === "prevailing" ? perEnd.map((e) => e.timeline.find((s) => s.text === p.text)).filter(Boolean) : [p];
+    const used = spans.some((sp) => overlapsWin(sp!.from!.getTime(), sp!.to!.getTime()));
     const f = from.getTime();
     const t = to.getTime();
-    const overlaps = a === b ? f <= a && a < t : f < b && t > a;
-    if (overlaps) {
-      const how =
-        p.change === "BECMG" && t > p.to.getTime() && a < p.to.getTime()
-          ? `; the wind is changing ${z(p.from)}–${z(p.to)}, so the wind before it counts too`
-          : "";
-      out.push({ ...base, applies: true, reason: `In force ${z(from)}–${z(to)}, overlaps ${win}${how}` });
+    if (used) {
+      out.push({ ...base, applies: true, reason: `In force ${z(from)}–${z(to)}, overlaps ${win}${rule}` });
     } else if (t <= a) {
       const cut = span && t < p.to.getTime() ? " (replaced by a BECMG change)" : "";
-      out.push({ ...base, applies: false, reason: `Ends ${z(to)}${cut}, before ${win}` });
+      out.push({ ...base, applies: false, reason: `Ends ${z(to)}${cut}, before ${win}${rule}` });
     } else {
-      out.push({ ...base, applies: false, reason: `Starts ${z(from)}, after ${win}` });
+      out.push({ ...base, applies: false, reason: `Starts ${z(from)}, after ${win}${rule}` });
     }
+    void f;
   }
   return out;
 }

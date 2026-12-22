@@ -53,6 +53,8 @@ export interface WindScenario {
   text: string;
   from?: Date;
   to?: Date;
+  /** For a BECMG group: how its change was judged, which sets when it starts to count. */
+  becmgRule?: "deterioration" | "improvement" | "mixed" | "same";
 }
 
 export interface Metar {

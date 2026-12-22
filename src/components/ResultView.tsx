@@ -202,7 +202,18 @@ export function ResultView({ data }: { data: BriefingJson }) {
                               {g.applies ? (g.kind === "temporary" ? (s.limits.includeTemporary ? "yes, worst case" : "warning only") : "yes") : "no"}
                             </Badge>
                           </td>
-                          <td>{g.reason}</td>
+                          <td>
+                            {g.reason.split(/\. (?=[A-Z])/).map((part, i) =>
+                              i === 0 ? (
+                                <div key={i}>{part}</div>
+                              ) : (
+                                <div key={i} className="mt-1 text-xs">
+                                  <Badge variant="secondary" className="mr-1">OM-A BECMG</Badge>
+                                  {part}
+                                </div>
+                              ),
+                            )}
+                          </td>
                         </tr>
                       ))}
                     </tbody>

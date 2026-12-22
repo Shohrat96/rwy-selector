@@ -180,3 +180,59 @@ describe("ranking: never a tailwind end ahead of a headwind end", () => {
     expect(s.pickReasons.join(" ")).toMatch(/Every usable runway has a tailwind/);
   });
 });
+
+describe("BECMG rule from the OM-A: deterioration from the start, improvement from the end", () => {
+  const ltcg = (taf: string, at: string, tafWindowMin = 0) =>
+    selectRunway({
+      icao: "LTCG",
+      operation: "arrival",
+      at: new Date(at),
+      runways: index.get("LTCG")!,
+      taf: parseTaf(taf, CAPTURED_AT),
+      notams: [],
+      limits: { tafWindowMin },
+    });
+  const labels = (s: ReturnType<typeof ltcg>) => s.windScenarios.map((w) => `${w.label} ${w.wind.speedKt}`);
+
+  it("LTCG 23 Dec 0220Z: 210/12 to VRB02 is an improvement, so 210/12 holds until 0300Z", () => {
+    const taf = "TAF LTCG 221640Z 2218/2318 VRB02KT CAVOK BECMG 2218/2222 21012KT BECMG 2223/2303 VRB02KT";
+    expect(labels(ltcg(taf, "2026-12-23T02:20:00Z"))).toEqual(["TAF BECMG 2218/2222 12"]);
+    // ±60 min reaches past 0300Z, where VRB02 takes over.
+    expect(labels(ltcg(taf, "2026-12-23T02:20:00Z", 60))).toEqual(["TAF BECMG 2218/2222 12", "TAF BECMG 2223/2303 2"]);
+    const s = ltcg(taf, "2026-12-23T02:20:00Z");
+    expect(s.recommended?.end.ident).toBe("29");
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF BECMG 2223/2303")!;
+    expect(g.applies).toBe(false);
+    expect(g.reason).toMatch(/Improvement for RWY 11, 29: counts from the end of the change, 23 0300Z/);
+  });
+
+  it("pure improvement 27025G35KT to 27010KT: only the old wind during the change", () => {
+    const s = ltcg("TAF LTCG 222300Z 2300/2324 27025G35KT BECMG 2302/2304 27010KT", "2026-12-23T03:00:00Z");
+    expect(labels(s)).toEqual(["TAF base 25"]);
+    expect(ltcg("TAF LTCG 222300Z 2300/2324 27025G35KT BECMG 2302/2304 27010KT", "2026-12-23T04:00:00Z").windScenarios.map((w) => w.label)).toEqual([
+      "TAF BECMG 2302/2304",
+    ]);
+  });
+
+  it("deterioration 27010KT to 27025G35KT: the new wind from the start of the change", () => {
+    const s = ltcg("TAF LTCG 222300Z 2300/2324 27010KT BECMG 2302/2304 27025G35KT", "2026-12-23T02:00:00Z");
+    expect(labels(s)).toEqual(["TAF BECMG 2302/2304 25"]);
+    const g = s.weather.taf!.groups.find((x) => x.label === "TAF BECMG 2302/2304")!;
+    expect(g.reason).toMatch(/Deterioration for RWY 11, 29: counts from the start of the change, 23 0200Z/);
+  });
+
+  it("judged per runway end: same speed, direction 290 to 330", () => {
+    const taf = "TAF LTCG 222300Z 2300/2324 29010KT BECMG 2302/2304 33010KT";
+    const s = ltcg(taf, "2026-12-23T03:00:00Z");
+    // RWY 29: crosswind grows, nothing improves → deterioration, new wind from 0200Z.
+    // RWY 11: tailwind shrinks but crosswind grows → mixed, both winds during the change.
+    expect(labels(s).sort()).toEqual(["TAF BECMG 2302/2304 10", "TAF base 10"]);
+    const end = (id: string) => s.ranked.find((r) => r.end.ident === id)!;
+    expect(end("29").windDrivers?.tail).toBe("TAF BECMG 2302/2304");
+    expect(end("11").windDrivers?.tail).toBe("TAF base"); // 290/10 still counts on 11: 10 kt tail
+    expect(end("11").components?.headwindKt).toBe(-10);
+    const reason = s.weather.taf!.groups.find((x) => x.label === "TAF BECMG 2302/2304")!.reason;
+    expect(reason).toMatch(/Deterioration for RWY 29/);
+    expect(reason).toMatch(/Better in one way and worse in another for RWY 11: both the old and the new wind count during the change/);
+  });
+});
