@@ -183,6 +183,7 @@ export function selectRunway(input: SelectionInput): Selection {
     recommended,
     ranked,
     aerodromeClosed: adClosed ? { notamId: adClosed.notamId, text: adClosed.text } : undefined,
+    checked: { wind: Boolean(windUsed), notams: input.notams !== undefined },
     warnings,
   };
 }

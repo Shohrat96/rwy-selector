@@ -16,6 +16,7 @@ export interface BriefingJson {
     recommended?: EndAssessment;
     ranked: EndAssessment[];
     aerodromeClosed?: { notamId: string; text: string };
+    checked: { wind: boolean; notams: boolean };
     warnings: string[];
   };
   sources: { name: string; ok: boolean; detail: string }[];
@@ -43,7 +44,13 @@ export function ResultView({ data }: { data: BriefingJson }) {
         <CardContent className="space-y-3">
           {rec ? (
             <div>
-              <div className="text-muted-foreground text-sm">Recommended runway</div>
+              {s.checked.wind && s.checked.notams ? (
+                <div className="text-muted-foreground text-sm">Recommended runway</div>
+              ) : (
+                <div className="text-sm font-medium text-amber-600">
+                  Longest runway only: not checked against {[!s.checked.wind && "wind", !s.checked.notams && "NOTAMs"].filter(Boolean).join(" or ")}
+                </div>
+              )}
               <div className="text-4xl font-semibold">RWY {rec.end.ident}</div>
               <div className="text-sm">
                 {rec.end.lengthFt.toLocaleString()} ft ({Math.round(rec.end.lengthFt * 0.3048).toLocaleString()} m)

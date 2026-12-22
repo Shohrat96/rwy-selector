@@ -138,5 +138,7 @@ export interface Selection {
   recommended?: EndAssessment;
   ranked: EndAssessment[]; // usable first, best first
   aerodromeClosed?: { notamId: string; text: string };
+  /** What the recommendation was checked against. */
+  checked: { wind: boolean; notams: boolean };
   warnings: string[];
 }
