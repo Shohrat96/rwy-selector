@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseMetar } from "@/lib/core/metar";
-import { parseTaf, tafWindScenarios } from "@/lib/core/taf";
+import { parseTaf, tafGroupDecisions, tafWindScenarios } from "@/lib/core/taf";
 import { CAPTURED_AT, KJFK, UBBB } from "./fixtures/live-2026-12-22";
 import { PROB_TAF } from "./fixtures/taf-groups";
 
@@ -101,5 +101,31 @@ describe("TAF PROB groups", () => {
 
   it("FM replaces everything after it", () => {
     expect(labels(at(taf, "2026-12-23T12:00:00Z"))).toEqual(["TAF FM231200"]);
+  });
+});
+
+describe("why each TAF group is used or left out", () => {
+  const taf = parseTaf(UBBB.taf, CAPTURED_AT);
+
+  it("gives a reason for every group, in Zulu", () => {
+    const d = tafGroupDecisions(taf, t("2026-12-23T05:00:00Z"), t("2026-12-23T07:00:00Z"));
+    expect(d).toHaveLength(5);
+    const byText = Object.fromEntries(d.map((g) => [g.label, g]));
+    expect(byText["TAF base"]).toMatchObject({ applies: false });
+    expect(byText["TAF base"].reason).toBe("Ends 22 1600Z (replaced by a BECMG change), before the window 23 0500Z–23 0700Z");
+    expect(byText["TAF TEMPO 2220/2305"].reason).toBe("Ends 23 0500Z, before the window 23 0500Z–23 0700Z");
+    expect(byText["TAF BECMG 2306/2308"]).toMatchObject({ applies: true });
+    expect(byText["TAF BECMG 2214/2216"].reason).toBe("In force 22 1400Z–23 0800Z, overlaps the window 23 0500Z–23 0700Z");
+  });
+
+  it("says when a later group has not started yet", () => {
+    const d = tafGroupDecisions(taf, t("2026-12-22T13:00:00Z"), t("2026-12-22T13:00:00Z"));
+    expect(d.find((g) => g.label === "TAF BECMG 2306/2308")!.reason).toBe("Starts 23 0600Z, after the time asked, 22 1300Z");
+  });
+
+  it("explains a group that gives no wind", () => {
+    const noWind = parseTaf("TAF UBBB 221103Z 2212/2312 11008KT 9999 BKN030 TEMPO 2220/2305 3000 BR", CAPTURED_AT);
+    const d = tafGroupDecisions(noWind, t("2026-12-22T21:00:00Z"), t("2026-12-22T21:00:00Z"));
+    expect(d[1]).toMatchObject({ applies: false, reason: "Gives no wind, so the wind before it still holds" });
   });
 });

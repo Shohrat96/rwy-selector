@@ -14,6 +14,16 @@ export interface BriefingJson {
     windUsed?: { source: string; description: string };
     windScenarios: { source: string; kind: "prevailing" | "temporary"; label: string; text: string; from?: string; to?: string }[];
     window: { from: string; to: string };
+    weather: {
+      metar?: { raw: string; observedAt?: string; used: boolean; reason: string };
+      taf?: {
+        raw: string;
+        issuedAt?: string;
+        validFrom?: string;
+        validTo?: string;
+        groups: { label: string; text: string; kind: "prevailing" | "temporary"; from: string; to: string; applies: boolean; reason: string }[];
+      };
+    };
     recommended?: EndAssessment;
     ranked: EndAssessment[];
     aerodromeClosed?: { notamId: string; text: string };
@@ -38,7 +48,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
           <CardTitle className="flex flex-wrap items-center gap-2">
             {s.icao} {data.airportName ? <span className="text-muted-foreground text-sm font-normal">{data.airportName}</span> : null}
             <Badge variant="secondary">{s.operation}</Badge>
-            <Badge variant="outline">{s.at.slice(0, 16).replace("T", " ")}Z</Badge>
+            <Badge variant="outline">{s.operation === "departure" ? "ETD" : "ETA"} {hm(s.at)}</Badge>
             {s.isNight !== undefined && <Badge variant="outline">{s.isNight ? "night" : "day"}</Badge>}
           </CardTitle>
         </CardHeader>
@@ -66,20 +76,9 @@ export function ResultView({ data }: { data: BriefingJson }) {
             {s.windUsed ? s.windUsed.description : "not checked"}
           </div>
           <div className="text-sm">
-            <div className="font-medium">
-              Weather checked {hm(s.window.from)} to {hm(s.window.to)}
-            </div>
-            <ul className="mt-1 space-y-1">
-              {s.windScenarios.map((w, i) => (
-                <li key={i} className="flex flex-wrap items-baseline gap-2">
-                  <Badge variant={w.kind === "temporary" ? "outline" : "secondary"}>
-                    {w.kind === "temporary" ? (s.limits.includeTemporary ? "temporary, counted" : "temporary, warning only") : "prevailing"}
-                  </Badge>
-                  <span className="font-mono text-xs">{w.text}</span>
-                </li>
-              ))}
-              {s.windScenarios.length === 0 && <li className="text-muted-foreground">No METAR or TAF wind for this time.</li>}
-            </ul>
+            <span className="font-medium">Weather window: </span>
+            {hm(s.window.from)} to {hm(s.window.to)} ({s.operation === "departure" ? "ETD" : "ETA"} ±{s.limits.tafWindowMin} min).{" "}
+            {s.windScenarios.length} wind{s.windScenarios.length === 1 ? "" : "s"} checked, see Weather below.
           </div>
           <div className="text-muted-foreground text-xs">
             Limits: tailwind {s.limits.maxTailwindKt} kt, crosswind {s.limits.maxCrosswindKt} kt, gusts{" "}
@@ -133,6 +132,76 @@ export function ResultView({ data }: { data: BriefingJson }) {
         </CardContent>
       </Card>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Weather</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4 text-sm">
+          <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-medium">METAR</span>
+              {s.weather.metar && (
+                <Badge variant={s.weather.metar.used ? "default" : "outline"}>{s.weather.metar.used ? "used" : "not used"}</Badge>
+              )}
+            </div>
+            {s.weather.metar ? (
+              <>
+                <pre className="bg-muted overflow-x-auto rounded p-2 text-xs whitespace-pre-wrap">{s.weather.metar.raw}</pre>
+                <div className="text-muted-foreground text-xs">{s.weather.metar.reason}</div>
+              </>
+            ) : (
+              <div className="text-muted-foreground">No METAR.</div>
+            )}
+          </div>
+          <div className="space-y-1">
+            <div className="font-medium">TAF</div>
+            {s.weather.taf ? (
+              <>
+                <pre className="bg-muted overflow-x-auto rounded p-2 text-xs whitespace-pre-wrap">
+                  {formatTaf(s.weather.taf.raw)}
+                </pre>
+                <div className="text-muted-foreground text-xs">
+                  Issued {s.weather.taf.issuedAt ? hm(s.weather.taf.issuedAt) : "?"}, valid {s.weather.taf.validFrom ? hm(s.weather.taf.validFrom) : "?"} to{" "}
+                  {s.weather.taf.validTo ? hm(s.weather.taf.validTo) : "?"}. A group counts from its start time, not at its end time.
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="mt-2 w-full text-xs">
+                    <thead className="text-muted-foreground text-left">
+                      <tr>
+                        <th className="py-1 pr-2">Group</th>
+                        <th className="pr-2">In force</th>
+                        <th className="pr-2">Used?</th>
+                        <th>Why</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {s.weather.taf.groups.map((g, i) => (
+                        <tr key={i} className="border-t align-top">
+                          <td className="py-1 pr-2 font-mono">{g.text}</td>
+                          <td className="pr-2 whitespace-nowrap">
+                            {hm(g.from)}
+                            <br />
+                            to {hm(g.to)}
+                          </td>
+                          <td className="pr-2">
+                            <Badge variant={g.applies ? "default" : "outline"}>
+                              {g.applies ? (g.kind === "temporary" ? (s.limits.includeTemporary ? "yes, worst case" : "warning only") : "yes") : "no"}
+                            </Badge>
+                          </td>
+                          <td>{g.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            ) : (
+              <div className="text-muted-foreground">No TAF.</div>
+            )}
+          </div>
+        </CardContent>
+      </Card>
+
       {runwayNotams.length > 0 && (
         <Card>
           <CardHeader>
@@ -171,4 +240,15 @@ function wind(c: WindComponents): string {
 
 function hm(iso: string): string {
   return iso.slice(0, 16).replace("T", " ") + "Z";
+}
+
+/** One TAF group per line, as briefings print it. PROB30 TEMPO stays on one line. */
+function formatTaf(raw: string): string {
+  const tokens = raw.split(" ");
+  return tokens
+    .map((t, i) => {
+      const startsGroup = /^(FM\d{6}|BECMG|TEMPO|PROB\d{2})$/.test(t) && !/^PROB\d{2}$/.test(tokens[i - 1] ?? "");
+      return (startsGroup ? "\n  " : i ? " " : "") + t;
+    })
+    .join("");
 }

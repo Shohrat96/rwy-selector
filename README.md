@@ -42,7 +42,7 @@ GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=
 POST /api/runway   { "icao": "UBBB", "op": "departure", "metar": "...", "taf": "...", "notams": "..." }
 ```
 
-`time` is optional (default: now). Pasted `metar`, `taf` or `notams` replace that live source, for
+`time` is the ETD or ETA in UTC (ISO, ending in Z); the page requires it as a UTC date and HHMM Z. In the API it defaults to now. Pasted `metar`, `taf` or `notams` replace that live source, for
 example NOTAMs from a company briefing pack. The answer holds the recommendation, every runway end
 with its reasons, warnings and notes, and the status of each data source.
 
@@ -79,6 +79,9 @@ the app still answers and says what was not checked. The server needs outbound H
     next FM), BECMG (during the change both the old and the new wind count, after it only the
     new one), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO. A group covers its start time but not its
     end time, so `TEMPO 2212/2214` is over at 14:00Z.
+  The page shows the full METAR and TAF, and a table with every TAF group: when it is in force
+  (Z), whether it was used, and why (overlaps the window, ended before it, starts after it,
+  replaced by a BECMG change, or gives no wind).
   Each runway is checked against the worst of these, along and across the runway separately, and
   the table shows which METAR or TAF group gave that worst case. TEMPO and PROB groups count
   against the limits by default; untick "Count TEMPO / PROB in limits" to make them warnings only.

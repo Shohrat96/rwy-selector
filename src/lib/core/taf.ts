@@ -145,3 +145,57 @@ export function tafWindScenarios(taf: Taf, windowFrom: Date, windowTo: Date): Wi
     .map((p) => ({ source: "TAF", kind: "temporary", wind: p.wind!, label: label(p), text: p.text, from: p.from, to: p.to }));
   return [...prevailing, ...temporary];
 }
+
+export interface TafGroupDecision {
+  label: string;
+  text: string;
+  kind: "prevailing" | "temporary";
+  /** When the group is in force (for BASE/FM: until the next FM; cut short by a BECMG). */
+  from: Date;
+  to: Date;
+  applies: boolean;
+  reason: string;
+}
+
+const z = (d: Date) =>
+  `${String(d.getUTCDate()).padStart(2, "0")} ${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}Z`;
+
+/**
+ * For every group of the TAF: does it count for this window, and why (or why not).
+ */
+export function tafGroupDecisions(taf: Taf, windowFrom: Date, windowTo: Date): TafGroupDecision[] {
+  const a = windowFrom.getTime();
+  const b = windowTo.getTime();
+  const win = a === b ? `the time asked, ${z(windowFrom)}` : `the window ${z(windowFrom)}–${z(windowTo)}`;
+  const timeline = prevailingTimeline(taf);
+  const out: TafGroupDecision[] = [];
+
+  for (const p of taf.periods) {
+    const kind = p.change === "TEMPO" || p.change === "PROB" ? "temporary" : "prevailing";
+    // Effective span: from the timeline for prevailing groups (BECMG cuts the wind before it).
+    const span = kind === "prevailing" ? timeline.find((s) => s.text === p.text) : undefined;
+    const from = span?.from ?? p.from;
+    const to = span?.to ?? p.to;
+    const base = { label: label(p), text: p.text, kind, from, to } as const;
+    if (!p.wind) {
+      out.push({ ...base, applies: false, reason: "Gives no wind, so the wind before it still holds" });
+      continue;
+    }
+    const f = from.getTime();
+    const t = to.getTime();
+    const overlaps = a === b ? f <= a && a < t : f < b && t > a;
+    if (overlaps) {
+      const how =
+        p.change === "BECMG" && t > p.to.getTime() && a < p.to.getTime()
+          ? `; the wind is changing ${z(p.from)}–${z(p.to)}, so the wind before it counts too`
+          : "";
+      out.push({ ...base, applies: true, reason: `In force ${z(from)}–${z(to)}, overlaps ${win}${how}` });
+    } else if (t <= a) {
+      const cut = span && t < p.to.getTime() ? " (replaced by a BECMG change)" : "";
+      out.push({ ...base, applies: false, reason: `Ends ${z(to)}${cut}, before ${win}` });
+    } else {
+      out.push({ ...base, applies: false, reason: `Starts ${z(from)}, after ${win}` });
+    }
+  }
+  return out;
+}

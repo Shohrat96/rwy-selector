@@ -17,8 +17,11 @@ const s = b.selection;
 console.log(`\n${s.icao} ${s.operation} at ${fmtUtc(s.at)}${s.isNight ? " (night)" : ""}`);
 for (const src of b.sources) console.log(`  ${src.ok ? "✓" : "✗"} ${src.name}: ${src.detail}`);
 if (s.windUsed) console.log(`  Wind: ${s.windUsed.description}`);
-console.log(`  Weather checked ${fmtUtc(s.window.from)} to ${fmtUtc(s.window.to)}:`);
-for (const w of s.windScenarios) console.log(`    ${w.kind === "temporary" ? "temp" : "main"}  ${w.label}: ${w.text}`);
+if (s.weather.metar) console.log(`  METAR ${s.weather.metar.used ? "used" : "not used"}: ${s.weather.metar.reason}`);
+if (s.weather.taf) {
+  console.log(`  TAF groups for ${fmtUtc(s.window.from)} to ${fmtUtc(s.window.to)}:`);
+  for (const g of s.weather.taf.groups) console.log(`    ${g.applies ? "USED" : "  - "} ${g.text}\n           ${g.reason}`);
+}
 console.log(`\nRecommended: ${s.recommended ? `RWY ${s.recommended.end.ident} (${s.recommended.end.lengthFt} ft)` : "none"}`);
 for (const r of s.ranked) {
   const c = r.components;

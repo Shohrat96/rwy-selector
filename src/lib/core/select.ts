@@ -13,7 +13,7 @@ import type {
 } from "./types";
 import { DEFAULT_LIMITS } from "./types";
 import { describeWind, steadyComponents, worstComponents } from "./wind";
-import { tafWindScenarios } from "./taf";
+import { tafGroupDecisions, tafWindScenarios } from "./taf";
 import { interpretNotam, isActiveAt, restrictionApplies } from "./notam";
 import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
@@ -62,6 +62,31 @@ export function selectRunway(input: SelectionInput): Selection {
     });
   }
   if (input.taf) windScenarios.push(...tafWindScenarios(input.taf, window.from, window.to));
+
+  const weather: Selection["weather"] = {};
+  if (input.metar) {
+    const obs = input.metar.observedAt;
+    const ageMin = obs ? Math.round((at.getTime() - obs.getTime()) / 60_000) : undefined;
+    weather.metar = {
+      raw: input.metar.raw,
+      observedAt: obs,
+      used: Boolean(metarFresh),
+      reason: !input.metar.wind
+        ? "No wind group found in the report"
+        : metarFresh
+          ? `Observed ${fmtUtc(obs)}, within 90 minutes of ${fmtUtc(at)}`
+          : `Observed ${fmtUtc(obs)}, ${Math.abs(ageMin ?? 0)} minutes ${ageMin! >= 0 ? "before" : "after"} ${fmtUtc(at)}: more than 90 minutes, so the TAF is used`,
+    };
+  }
+  if (input.taf) {
+    weather.taf = {
+      raw: input.taf.raw,
+      issuedAt: input.taf.issuedAt,
+      validFrom: input.taf.validFrom,
+      validTo: input.taf.validTo,
+      groups: tafGroupDecisions(input.taf, window.from, window.to),
+    };
+  }
 
   // The wind shown as "the" wind: the METAR if recent, else the TAF prevailing wind at the time.
   const atTime = input.taf ? tafWindScenarios(input.taf, at, at).find((w) => w.kind === "prevailing") : undefined;
@@ -200,6 +225,7 @@ export function selectRunway(input: SelectionInput): Selection {
     windUsed,
     windScenarios,
     window,
+    weather,
     recommended,
     ranked,
     aerodromeClosed: adClosed ? { notamId: adClosed.notamId, text: adClosed.text } : undefined,

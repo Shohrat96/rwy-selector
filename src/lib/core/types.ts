@@ -160,6 +160,17 @@ export interface Selection {
   /** Every wind considered in the window, prevailing and temporary. */
   windScenarios: WindScenario[];
   window: { from: Date; to: Date };
+  /** The full reports and, for each part, whether it was used and why. */
+  weather: {
+    metar?: { raw: string; observedAt?: Date; used: boolean; reason: string };
+    taf?: {
+      raw: string;
+      issuedAt?: Date;
+      validFrom?: Date;
+      validTo?: Date;
+      groups: { label: string; text: string; kind: "prevailing" | "temporary"; from: Date; to: Date; applies: boolean; reason: string }[];
+    };
+  };
   recommended?: EndAssessment;
   ranked: EndAssessment[]; // usable first, best first
   aerodromeClosed?: { notamId: string; text: string };

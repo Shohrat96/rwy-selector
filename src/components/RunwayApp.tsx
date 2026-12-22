@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,16 @@ import { ResultView, type BriefingJson } from "./ResultView";
 export function RunwayApp() {
   const [icao, setIcao] = useState("UBBB");
   const [op, setOp] = useState<"departure" | "arrival">("departure");
-  const [time, setTime] = useState(""); // UTC, from <input type="datetime-local">
+  // ETD/ETA, entered in Zulu: a UTC date and HHMM.
+  const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [hhmm, setHhmm] = useState("");
+  const [nowZ, setNowZ] = useState<string>();
+  useEffect(() => {
+    const tick = () => setNowZ(new Date().toISOString().slice(11, 16).replace(":", "") + "Z");
+    tick();
+    const id = setInterval(tick, 15_000);
+    return () => clearInterval(id);
+  }, []);
   const [maxTail, setMaxTail] = useState("10");
   const [maxCross, setMaxCross] = useState("25");
   const [gusts, setGusts] = useState(true);
@@ -25,13 +34,17 @@ export function RunwayApp() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (!/^([01]\d|2[0-3])[0-5]\d$/.test(hhmm)) {
+      setError(`Enter the ${op === "departure" ? "ETD" : "ETA"} as four digits in Zulu, e.g. 0630`);
+      return;
+    }
     setLoading(true);
     setError(undefined);
     try {
       const params = {
         icao,
         op,
-        time: time ? `${time}Z` : undefined,
+        time: `${date}T${hhmm.slice(0, 2)}:${hhmm.slice(2)}:00Z`,
         maxTail,
         maxCross,
         gusts,
@@ -75,7 +88,7 @@ export function RunwayApp() {
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="space-y-4">
-            <div className="grid gap-4 sm:grid-cols-[8rem_auto_1fr]">
+            <div className="grid gap-4 sm:grid-cols-[8rem_auto_1fr] items-start">
               <label className="space-y-1 text-sm">
                 <span className="font-medium">ICAO</span>
                 <Input
@@ -97,10 +110,34 @@ export function RunwayApp() {
                   ))}
                 </div>
               </div>
-              <label className="space-y-1 text-sm">
-                <span className="font-medium">Time (UTC), empty for now</span>
-                <Input type="datetime-local" value={time} onChange={(e) => setTime(e.target.value)} />
-              </label>
+              <div className="space-y-1 text-sm">
+                <span className="font-medium">{op === "departure" ? "ETD" : "ETA"} (Zulu)</span>
+                <div className="flex items-center gap-2">
+                  <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} className="w-40" required aria-label="Date (UTC)" />
+                  <Input
+                    value={hhmm}
+                    onChange={(e) => setHhmm(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                    inputMode="numeric"
+                    placeholder="HHMM"
+                    className="w-20 font-mono"
+                    required
+                    aria-label="Time HHMM Zulu"
+                  />
+                  <span className="font-mono">Z</span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      const n = new Date().toISOString();
+                      setDate(n.slice(0, 10));
+                      setHhmm(n.slice(11, 16).replace(":", ""));
+                    }}
+                  >
+                    Now
+                  </Button>
+                </div>
+                <span className="text-muted-foreground text-xs">Date and time in UTC. Now: {nowZ ?? "…"}</span>
+              </div>
             </div>
             <div className="flex flex-wrap items-end gap-4 text-sm">
               <label className="space-y-1">
