@@ -92,7 +92,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
               )}
             </div>
           ) : (
-            <div className="text-destructive text-lg font-semibold">No runway meets the limits and NOTAMs</div>
+            <div className="text-destructive text-lg font-semibold">No runway meets the limits, minima and NOTAMs</div>
           )}
           <div className="text-sm">
             <span className="font-medium">Wind: </span>
