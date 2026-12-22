@@ -158,7 +158,7 @@ describe("LTCG arrival 23 Dec 0220Z (Shohrat's report, real TAF 221640Z)", () =>
 
   it("says why", () => {
     expect(s.pickReasons.join(" ")).toMatch(/gives RWY 29 1\.6 kt headwind/);
-    expect(s.pickReasons.join(" ")).toMatch(/RWY 11, the other end of the same runway, has 1\.6 kt tailwind/);
+    expect(s.pickReasons.join(" ")).toMatch(/RWY 11, the other end of the same runway: 1\.6 kt tailwind from TAF BECMG 2218\/2222 \(210° 12 kt\)/);
   });
 });
 
@@ -177,7 +177,7 @@ describe("ranking: never a tailwind end ahead of a headwind end", () => {
     );
     // wind 100/06: 16 (closed for landing) and 17/35 (closed at night) out, 34 has a tailwind
     expect(s.recommended?.end.ident).toBe("34");
-    expect(s.pickReasons.join(" ")).toMatch(/Every usable runway has a tailwind/);
+    expect(s.pickReasons.join(" ")).toMatch(/Every usable runway gets a tailwind/);
   });
 });
 
@@ -234,5 +234,43 @@ describe("BECMG rule from the OM-A: deterioration from the start, improvement fr
     const reason = s.weather.taf!.groups.find((x) => x.label === "TAF BECMG 2302/2304")!.reason;
     expect(reason).toMatch(/Deterioration for RWY 29/);
     expect(reason).toMatch(/Better in one way and worse in another for RWY 11: both the old and the new wind count during the change/);
+  });
+});
+
+describe("UBBN arrival 23 Dec 0220Z (Shohrat's report): TEMPO 020/08 over VRB04 decides", () => {
+  const TAF =
+    "TAF UBBN 221701Z 2218/2318 VRB04KT 7000 BKN020 OVC050 TX01/2312Z TNM05/2303Z TEMPO 2218/2223 35010KT 5000 BR OVC018 TEMPO 2300/2305 02008KT 1500 BR OVC012";
+  const ubbn = (limits: Record<string, unknown> = {}) =>
+    selectRunway({
+      icao: "UBBN",
+      operation: "arrival",
+      at: new Date("2026-12-23T02:20:00Z"),
+      runways: index.get("UBBN")!,
+      metar: parseMetar("METAR UBBN 221900Z 36006KT 9000 OVC023 M01/M05 Q1032 NOSIG RMK MT OBSC QFE698", CAPTURED_AT),
+      taf: parseTaf(TAF, CAPTURED_AT),
+      notams: [],
+      limits,
+    });
+
+  it("lands on 32R: the TEMPO gives 14L/14R a tailwind, and 32L is shorter to land on", () => {
+    const s = ubbn();
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base", "TAF TEMPO 2300/2305"]);
+    expect(s.recommended?.end.ident).toBe("32R");
+    expect(s.ranked.map((r) => r.end.ident)).toEqual(["32R", "32L", "14L", "14R"]);
+    const e14 = s.ranked.find((r) => r.end.ident === "14L")!;
+    expect(e14.directionalTail?.by).toBe("TAF TEMPO 2300/2305");
+    expect(e14.directionalTail?.kt).toBeCloseTo(4, 0);
+    expect(e14.windDrivers?.tail).toBe("TAF base"); // VRB 4 counts as 4 kt tail everywhere
+    const why = s.pickReasons.join(" ");
+    expect(why).toMatch(/VRB 4 kt has no direction/);
+    expect(why).toMatch(/RWY 14L, the other end of the same runway: 3\.6 kt tailwind from TAF TEMPO 2300\/2305 \(020° 8 kt\)/);
+  });
+
+  it("with TEMPO/PROB set to warn only, the TEMPO still breaks the tie", () => {
+    expect(ubbn({ includeTemporary: false }).recommended?.end.ident).toBe("32R");
+  });
+
+  it("with a ±0 window too", () => {
+    expect(ubbn({ tafWindowMin: 0 }).recommended?.end.ident).toBe("32R");
   });
 });

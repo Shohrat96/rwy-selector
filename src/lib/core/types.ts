@@ -148,6 +148,13 @@ export interface EndAssessment {
   steadyComponents?: WindComponents;
   /** Which weather item gave the worst tailwind and the worst crosswind. */
   windDrivers?: { tail?: string; cross?: string };
+  /**
+   * Worst tailwind from a wind with a direction (not VRB or calm) among the winds that count.
+   * VRB gives the same worst case on every runway, so this is what tells the ends apart.
+   */
+  directionalTail?: { kt: number; by: string; wind: string };
+  /** Same, from TEMPO/PROB groups set to warn only: used last, to break a tie. */
+  warningOnlyTail?: { kt: number; by: string; wind: string };
   landingDistanceFt?: number; // length minus displaced threshold, rough LDA
   notamIds: string[];
 }

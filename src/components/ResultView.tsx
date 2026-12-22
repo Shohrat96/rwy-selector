@@ -121,7 +121,12 @@ export function ResultView({ data }: { data: BriefingJson }) {
               {s.ranked.map((r) => (
                 <tr key={r.end.ident} className="border-t align-top">
                   <td className="py-2 pr-3 font-mono font-medium">{r.end.ident}</td>
-                  <td className="pr-3 whitespace-nowrap">{r.end.lengthFt.toLocaleString()} ft</td>
+                  <td className="pr-3 whitespace-nowrap">
+                    {r.end.lengthFt.toLocaleString()} ft
+                    {s.operation === "arrival" && r.landingDistanceFt !== undefined && r.landingDistanceFt !== r.end.lengthFt && (
+                      <div className="text-muted-foreground text-xs">{r.landingDistanceFt.toLocaleString()} ft to land</div>
+                    )}
+                  </td>
                   <td className="pr-3 whitespace-nowrap">{r.steadyComponents ? wind(r.steadyComponents) : "—"}</td>
                   <td className="pr-3">
                     <div className="whitespace-nowrap">{r.components ? wind(r.components) : "—"}</div>
@@ -130,6 +135,16 @@ export function ResultView({ data }: { data: BriefingJson }) {
                         {r.windDrivers.tail === r.windDrivers.cross
                           ? `from ${r.windDrivers.tail}`
                           : `along: ${r.windDrivers.tail} · across: ${r.windDrivers.cross}`}
+                      </div>
+                    )}
+                    {r.directionalTail && r.directionalTail.kt > 0.05 && (
+                      <div className="text-xs text-amber-600">
+                        tailwind {Math.round(r.directionalTail.kt * 10) / 10} kt from {r.directionalTail.by} ({r.directionalTail.wind})
+                      </div>
+                    )}
+                    {r.warningOnlyTail && r.warningOnlyTail.kt > 0.05 && (
+                      <div className="text-muted-foreground text-xs">
+                        warning only: tailwind {Math.round(r.warningOnlyTail.kt * 10) / 10} kt from {r.warningOnlyTail.by}
                       </div>
                     )}
                   </td>

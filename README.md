@@ -6,10 +6,14 @@ its NOTAMs, then recommends a runway for departure or arrival:
 1. Drop runways that are closed (database flag or NOTAM), or restricted by NOTAM for this operation
    at this time (for example "RWY 17/35 NOT AVBL FOR LDG AT NIGHT").
 2. Work out head, tail and crosswind on every runway end and drop those over the limits.
-3. Of what is left, never put a runway end with a tailwind ahead of one with a headwind (on the
-   expected wind: the METAR, or the TAF wind at ETD/ETA). Among those, prefer the **longest
-   runway**, then the most headwind, then the least crosswind. The page lists why the runway was
-   picked.
+3. Of what is left, put runway ends without a tailwind first:
+   - first on the expected wind (the METAR, or the TAF wind at ETD/ETA);
+   - then on every wind with a direction that counts in the window (METAR, TAF base, FM, BECMG,
+     and TEMPO/PROB when they count in the limits). VRB or calm wind gives every runway the same
+     worst case, so it can't tell the ends apart: a `TEMPO 02008KT` over a `VRB04KT` base decides.
+   Among those, prefer the **longest runway** (landing distance for an arrival), then the least
+   tailwind, then the most headwind, then the least crosswind. TEMPO/PROB set to warn only still
+   break a final tie. The page lists why the runway was picked.
 
 Next.js (App Router) + React 19 + Tailwind 4, with UI components taken from
 [airbrief-front](https://github.com/Shohrat96/airbrief-front). The selection logic in `src/lib/core`
@@ -102,7 +106,7 @@ the app still answers and says what was not checked. The server needs outbound H
   yet: such a NOTAM is treated as in force all the time and flagged.
 - **Length** is the physical length. A displaced threshold is shown (rough LDA) but does not change
   the ranking. NOTAMs that change declared distances are flagged, not applied.
-- With calm wind both directions of the longest runway tie; the lower designator is listed first.
+- With only calm or VRB wind both directions of the longest runway tie; the lower designator is listed first.
 
 ## Not in this version
 
