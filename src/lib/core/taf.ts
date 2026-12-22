@@ -81,7 +81,7 @@ export function parseTaf(raw: string, ref: Date = new Date()): Taf {
 
 const hhmm = (d: Date) => `${String(d.getUTCDate()).padStart(2, "0")}${String(d.getUTCHours()).padStart(2, "0")}${String(d.getUTCMinutes()).padStart(2, "0")}`;
 
-function label(p: TafPeriod): string {
+export function label(p: TafPeriod): string {
   switch (p.change) {
     case "BASE":
       return "TAF base";
@@ -179,6 +179,7 @@ export function tafWindScenarios(
   const temporary: WindScenario[] = [];
   for (const p of taf.periods) {
     if ((p.change !== "TEMPO" && p.change !== "PROB") || !p.wind || !overlaps(p)) continue;
+    if (p.change === "PROB" && p.tempo) continue; // OM-A: PROB30/40 TEMPO is left out in all cases
     const rule = temporaryRule(timeline, p, windowFrom, windowTo, classify);
     if (rule === "improvement") continue; // OM-A: a temporary improvement is left out
     temporary.push({ source: "TAF", kind: "temporary", wind: p.wind, label: label(p), text: p.text, from: p.from, to: p.to, temporaryRule: rule });
@@ -257,6 +258,10 @@ export function tafGroupDecisions(
     const from = span?.from ?? p.from;
     const to = span?.to ?? p.to;
     const base = { label: label(p), text: p.text, kind, from, to } as const;
+    if (p.change === "PROB" && p.tempo) {
+      out.push({ ...base, applies: false, reason: `PROB${p.probability} TEMPO: left out in all cases (OM-A)` });
+      continue;
+    }
     if (!p.wind) {
       out.push({ ...base, applies: false, reason: "Gives no wind, so the wind before it still holds" });
       continue;

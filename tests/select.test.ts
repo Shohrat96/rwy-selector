@@ -103,7 +103,7 @@ describe("UGTB, real data (calm)", () => {
   });
 });
 
-describe("full TAF: TEMPO and PROB groups count against the limits", () => {
+describe("full TAF: PROB groups (OM-A: PROB TEMPO left out, PROB alone like a TEMPO)", () => {
   const base = {
     icao: "UBBB",
     operation: "departure" as const,
@@ -113,20 +113,28 @@ describe("full TAF: TEMPO and PROB groups count against the limits", () => {
     notams: [],
   };
 
-  it("a PROB40 TEMPO northerly rules out 16 and 17, so 34 is picked", () => {
+  it("PROB40 TEMPO is left out in all cases (OM-A): its northerly never counts, so 16 stays", () => {
     const s = selectRunway(base);
-    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base", "TAF PROB40 TEMPO 2304/2308"]);
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base"]);
+    expect(s.recommended?.end.ident).toBe("16");
+    expect(s.weather.taf!.groups.find((g) => g.label === "TAF PROB40 TEMPO 2304/2308")!.reason).toBe(
+      "PROB40 TEMPO: left out in all cases (OM-A)",
+    );
+  });
+
+  it("PROB30 alone counts like a TEMPO: its 340/18G30 rules out 16 and 17, so 34 is picked", () => {
+    const s = selectRunway({ ...base, at: new Date("2026-12-22T23:00:00Z") });
+    expect(s.windScenarios.map((w) => w.label)).toEqual(["TAF base", "TAF PROB30 2220/2302"]);
     const r16 = s.ranked.find((r) => r.end.ident === "16")!;
     expect(r16.usable).toBe(false);
-    expect(r16.reasons[0]).toMatch(/Tailwind .* \(TAF PROB40 TEMPO 2304\/2308/);
+    expect(r16.reasons[0]).toMatch(/Tailwind .* \(TAF PROB30 2220\/2302/);
     expect(s.recommended?.end.ident).toBe("34");
-    expect(s.recommended?.windDrivers).toEqual({ tail: "TAF base", cross: "TAF PROB40 TEMPO 2304/2308" });
   });
 
   it("with TEMPO/PROB set to warn only, 16 stays usable with a warning", () => {
-    const s = selectRunway({ ...base, limits: { includeTemporary: false } });
+    const s = selectRunway({ ...base, at: new Date("2026-12-22T23:00:00Z"), limits: { includeTemporary: false } });
     expect(s.recommended?.end.ident).toBe("16");
-    expect(s.recommended?.warnings.join(" ")).toMatch(/PROB40 TEMPO .* would exceed/);
+    expect(s.recommended?.warnings.join(" ")).toMatch(/PROB30 2220\/2302 .* would exceed/);
   });
 
   it("with a recent METAR, the TAF groups around that time still count", () => {

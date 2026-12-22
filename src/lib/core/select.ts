@@ -17,6 +17,8 @@ import { bySpeed, tafGroupDecisions, tafWindScenarios, type BecmgClassifier } fr
 import { interpretNotam, isActiveAt, restrictionApplies } from "./notam";
 import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
+import { describeCeiling, describeVisibility, metarConditions, windowConditions, type Ceiling, type ElementPick, type Visibility } from "./conditions";
+import { label as tafLabel } from "./taf";
 
 export interface SelectionInput {
   icao: string;
@@ -125,6 +127,27 @@ export function selectRunway(input: SelectionInput): Selection {
         input.runways.map((e) => ({ ident: e.ident, classify: classifierFor(e.headingTrue, limits.useGusts) })),
       ),
     };
+  }
+
+  /* ---------- ceiling and visibility ---------- */
+  const cond = windowConditions(
+    input.taf,
+    metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined,
+    window.from,
+    window.to,
+    tafLabel,
+  );
+  const ceilPick = (c?: ElementPick<Ceiling>) =>
+    c && { value: c.value.ft, text: c.value.text, description: describeCeiling(c.value), by: c.by, carriedFrom: c.carriedFrom };
+  const visPick = (v?: ElementPick<Visibility>) =>
+    v && { value: v.value.m, text: v.value.text, description: describeVisibility(v.value), by: v.by, carriedFrom: v.carriedFrom };
+  const conditions = cond.ceiling || cond.visibility ? { ceiling: ceilPick(cond.ceiling), visibility: visPick(cond.visibility) } : undefined;
+  if (weather.taf && input.taf) {
+    for (const g of weather.taf.groups) {
+      const e = cond.groups.get(g.text);
+      if (e?.ceiling) g.ceiling = { ...ceilPick(e.ceiling)!, counts: e.ceiling.counts };
+      if (e?.visibility) g.visibility = { ...visPick(e.visibility)!, counts: e.visibility.counts };
+    }
   }
 
   // The wind shown as "the" wind: the METAR if recent, else the TAF prevailing wind at the time.
@@ -301,6 +324,7 @@ export function selectRunway(input: SelectionInput): Selection {
     windScenarios,
     window,
     weather,
+    conditions,
     pickReasons,
     recommended,
     ranked,

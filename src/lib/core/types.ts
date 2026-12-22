@@ -179,9 +179,22 @@ export interface Selection {
       issuedAt?: Date;
       validFrom?: Date;
       validTo?: Date;
-      groups: { label: string; text: string; kind: "prevailing" | "temporary"; from: Date; to: Date; applies: boolean; reason: string }[];
+      groups: {
+        label: string;
+        text: string;
+        kind: "prevailing" | "temporary";
+        from: Date;
+        to: Date;
+        applies: boolean;
+        reason: string;
+        /** Ceiling and visibility the group gives, or carries from the prevailing group when it gives none. */
+        ceiling?: ConditionPick & { counts: boolean };
+        visibility?: ConditionPick & { counts: boolean };
+      }[];
     };
   };
+  /** Lowest ceiling and visibility in the window (METAR if used, TAF prevailing, worse TEMPO/PROB). */
+  conditions?: { ceiling?: ConditionPick; visibility?: ConditionPick };
   recommended?: EndAssessment;
   /** Why the recommended runway end came first, in plain sentences. */
   pickReasons: string[];
@@ -190,4 +203,17 @@ export interface Selection {
   /** What the recommendation was checked against. */
   checked: { wind: boolean; notams: boolean };
   warnings: string[];
+}
+
+/** A ceiling or visibility and the report group it came from. */
+export interface ConditionPick {
+  /** Ceiling in ft (null: no ceiling) or visibility in m. */
+  value: number | null;
+  /** As written, e.g. "BKN005", "1500", "CAVOK". */
+  text: string;
+  /** Plain words, e.g. "500 ft (BKN005)". */
+  description: string;
+  by: string;
+  /** Set when the group gives none and the value is carried from an earlier group. */
+  carriedFrom?: string;
 }

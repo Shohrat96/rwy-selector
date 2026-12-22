@@ -1,6 +1,6 @@
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import type { EndAssessment, Notam, WindComponents } from "@/lib/core/types";
+import type { ConditionPick, EndAssessment, Notam, WindComponents } from "@/lib/core/types";
 
 type Dated<T> = { [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null | undefined ? string | null | undefined : T[K] };
 
@@ -21,9 +21,20 @@ export interface BriefingJson {
         issuedAt?: string;
         validFrom?: string;
         validTo?: string;
-        groups: { label: string; text: string; kind: "prevailing" | "temporary"; from: string; to: string; applies: boolean; reason: string }[];
+        groups: {
+          label: string;
+          text: string;
+          kind: "prevailing" | "temporary";
+          from: string;
+          to: string;
+          applies: boolean;
+          reason: string;
+          ceiling?: ConditionPick & { counts: boolean };
+          visibility?: ConditionPick & { counts: boolean };
+        }[];
       };
     };
+    conditions?: { ceiling?: ConditionPick; visibility?: ConditionPick };
     recommended?: EndAssessment;
     pickReasons: string[];
     ranked: EndAssessment[];
@@ -166,6 +177,26 @@ export function ResultView({ data }: { data: BriefingJson }) {
           <CardTitle>Weather</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4 text-sm">
+          {s.conditions && (
+            <div className="space-y-1">
+              <div className="font-medium">Lowest in the window ({hm(s.window.from)} to {hm(s.window.to)})</div>
+              {s.conditions.ceiling && (
+                <div>
+                  Ceiling: <span className="font-medium">{s.conditions.ceiling.description}</span>{" "}
+                  <span className="text-muted-foreground text-xs">{pickSource(s.conditions.ceiling)}</span>
+                </div>
+              )}
+              {s.conditions.visibility && (
+                <div>
+                  Visibility: <span className="font-medium">{s.conditions.visibility.description}</span>{" "}
+                  <span className="text-muted-foreground text-xs">{pickSource(s.conditions.visibility)}</span>
+                </div>
+              )}
+              <div className="text-muted-foreground text-xs">
+                Shown for your check against the minima; the runway pick uses wind and NOTAMs only.
+              </div>
+            </div>
+          )}
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2">
               <span className="font-medium">METAR</span>
@@ -206,7 +237,15 @@ export function ResultView({ data }: { data: BriefingJson }) {
                     <tbody>
                       {s.weather.taf.groups.map((g, i) => (
                         <tr key={i} className="border-t align-top">
-                          <td className="py-1 pr-2 font-mono">{g.text}</td>
+                          <td className="py-1 pr-2">
+                            <div className="font-mono">{g.text}</div>
+                            {(g.ceiling || g.visibility) && (
+                              <div className="text-muted-foreground mt-1">
+                                {g.ceiling && <div>Ceiling {g.ceiling.description}{g.ceiling.carriedFrom ? `, carried from ${g.ceiling.carriedFrom}` : ""}</div>}
+                                {g.visibility && <div>Vis {g.visibility.description}{g.visibility.carriedFrom ? `, carried from ${g.visibility.carriedFrom}` : ""}</div>}
+                              </div>
+                            )}
+                          </td>
                           <td className="pr-2 whitespace-nowrap">
                             {hm(g.from)}
                             <br />
@@ -291,4 +330,8 @@ function formatTaf(raw: string): string {
       return (startsGroup ? "\n  " : i ? " " : "") + t;
     })
     .join("");
+}
+
+function pickSource(p: ConditionPick): string {
+  return p.carriedFrom ? `from ${p.by}, which gives none, so ${p.carriedFrom} holds` : `from ${p.by}`;
 }

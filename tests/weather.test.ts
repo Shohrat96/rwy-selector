@@ -105,8 +105,8 @@ describe("TAF PROB groups", () => {
     expect(s[1].wind).toMatchObject({ directionTrue: 340, speedKt: 18, gustKt: 30 });
   });
 
-  it("PROB40 TEMPO in the morning", () => {
-    expect(labels(at(taf, "2026-12-23T06:00:00Z"))).toEqual(["TAF base", "TAF PROB40 TEMPO 2304/2308"]);
+  it("PROB40 TEMPO in the morning is left out in all cases (OM-A)", () => {
+    expect(labels(at(taf, "2026-12-23T06:00:00Z"))).toEqual(["TAF base"]);
   });
 
   it("FM replaces everything after it", () => {

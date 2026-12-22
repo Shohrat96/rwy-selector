@@ -86,7 +86,7 @@ the app still answers and says what was not checked. The server needs outbound H
     gust or a bigger tailwind or crosswind on that end, counts from the start of the change; an
     improvement counts from the end of the change, and the old wind holds until then; a change
     that is better in one way and worse in another counts both winds during the change; with a
-    VRB or calm wind on either side the direction is unknown, so wind strength alone decides), TEMPO, PROB30/PROB40 and PROB30/40 TEMPO (OM-A rule, judged
+    VRB or calm wind on either side the direction is unknown, so wind strength alone decides), TEMPO and PROB30/PROB40 alone (OM-A rule, judged
     per runway end against the prevailing wind at that time in the same way: a deterioration, or a
     change that is better in one way and worse in another, counts; an improvement is left out). A group covers its start time but not its
     end time, so `TEMPO 2212/2214` is over at 14:00Z.
@@ -96,6 +96,12 @@ the app still answers and says what was not checked. The server needs outbound H
   Each runway is checked against the worst of these, along and across the runway separately, and
   the table shows which METAR or TAF group gave that worst case. TEMPO and PROB groups count
   against the limits by default; untick "Count TEMPO / PROB in limits" to make them warnings only.
+- **PROB30/40 TEMPO** groups are left out in all cases (OM-A). PROB30/40 alone counts like a TEMPO.
+- **Ceiling and visibility**: the page shows the lowest ceiling (lowest BKN, OVC or VV) and
+  visibility in the window, from the METAR if used, the prevailing TAF and any TEMPO/PROB that
+  makes them worse. A group that gives no ceiling or visibility (a TEMPO, BECMG or FM with no
+  cloud group) keeps the one in force before it, and the table says where it was carried from.
+  They are shown for checking against minima; the runway pick uses wind and NOTAMs only.
 - **VRB wind** is taken as coming from anywhere: its full speed is both tailwind and crosswind.
   `dddVddd` arcs are checked in 5° steps.
 - **Night** is ICAO night: sun more than 6° below the horizon (between evening and morning civil
