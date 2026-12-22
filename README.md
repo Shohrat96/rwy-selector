@@ -45,11 +45,14 @@ All free and unauthenticated. They are the same sources e6bx.com uses on its air
 
 | Data | Source | Notes |
 | --- | --- | --- |
-| Runways | [OurAirports](https://ourairports.com/data/) `runways.csv` (public domain) | True headings, lengths, displaced thresholds, closed flag. ~4 MB, downloaded once and kept in memory for 12 h. `RUNWAYS_CSV_PATH` reads a local copy instead. |
+| Runways | [OurAirports](https://ourairports.com/data/) `runways.csv` (public domain) | True headings, lengths, displaced thresholds, closed flag. The ~4 MB file is downloaded on every request; only the asked airport's rows are parsed. |
 | METAR, TAF | [aviationweather.gov data API](https://aviationweather.gov/data/api/) | `/api/data/metar` and `/api/data/taf`, JSON. The raw text is parsed by the app. |
 | NOTAMs | FAA NOTAM Search, `POST https://notams.aim.faa.gov/notamSearch/search` | Carries international NOTAMs too (UBBB, UGTB work). Not an official public API, so it can change without notice. |
 
-Every source can fail on its own; the app still answers and says what was not checked.
+Everything is fetched live at request time, with no cache and no bundled data (`cache: "no-store"`).
+The only stored data is in `tests/fixtures`, used by the tests alone. Every source can fail on its own;
+the app still answers and says what was not checked. The server needs outbound HTTPS to
+`davidmegginson.github.io`, `aviationweather.gov` and `notams.aim.faa.gov`.
 
 ## Rules and limits
 
