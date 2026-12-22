@@ -35,6 +35,7 @@ export interface BriefingJson {
       };
     };
     conditions?: { ceiling?: ConditionPick; visibility?: ConditionPick };
+    brief: { label: string; text: string }[];
     recommended?: EndAssessment;
     pickReasons: string[];
     ranked: EndAssessment[];
@@ -112,6 +113,29 @@ export function ResultView({ data }: { data: BriefingJson }) {
           ))}
         </CardContent>
       </Card>
+
+      {s.brief?.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Weather brief</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="text-muted-foreground text-xs">
+              {hm(s.window.from)} to {hm(s.window.to)}. Only what applies by the OM-A rules: BECMG worse from its start and better
+              from its end, TEMPO/PROB only when worse, PROB TEMPO left out, a group with no value keeps the one before, METAR only
+              within 90 minutes.
+            </div>
+            <dl className="grid grid-cols-[max-content_1fr] gap-x-3 gap-y-1">
+              {s.brief.map((b) => (
+                <div key={b.label} className="contents">
+                  <dt className="font-medium">{b.label}</dt>
+                  <dd>{b.text}</dd>
+                </div>
+              ))}
+            </dl>
+          </CardContent>
+        </Card>
+      )}
 
       <Card>
         <CardHeader>

@@ -10,13 +10,13 @@ const index = indexOurAirportsRunways(readFileSync(new URL("./fixtures/runways-s
 
 describe("ceiling and visibility from one group", () => {
   it("lowest BKN/OVC/VV is the ceiling; FEW/SCT, NSC and CAVOK mean none; no cloud group means the group does not say", () => {
-    expect(parseConditions("27010KT 7000 BKN020 OVC050")).toEqual({ visibility: { m: 7000, text: "7000" }, ceiling: { ft: 2000, text: "BKN020" } });
+    expect(parseConditions("27010KT 7000 BKN020 OVC050")).toMatchObject({ visibility: { m: 7000, text: "7000" }, ceiling: { ft: 2000, text: "BKN020" } });
     expect(parseConditions("0800 FG VV002").ceiling).toEqual({ ft: 200, text: "VV002" });
     expect(parseConditions("9999 FEW030 SCT050").ceiling).toEqual({ ft: null, text: "FEW030" });
-    expect(parseConditions("CAVOK")).toEqual({ visibility: { m: 10000, text: "CAVOK" }, ceiling: { ft: null, text: "CAVOK" } });
-    expect(parseConditions("4000 BR")).toEqual({ visibility: { m: 4000, text: "4000" } });
+    expect(parseConditions("CAVOK")).toMatchObject({ visibility: { m: 10000, text: "CAVOK" }, ceiling: { ft: null, text: "CAVOK" } });
+    expect(parseConditions("4000 BR")).toEqual({ visibility: { m: 4000, text: "4000" }, weather: ["BR"] });
     expect(parseConditions("17008KT P6SM FEW150").visibility?.m).toBeGreaterThanOrEqual(9999);
-    expect(parseConditions("1 1/2SM BR OVC004")).toEqual({ visibility: { m: 2414, text: "1 1/2SM" }, ceiling: { ft: 400, text: "OVC004" } });
+    expect(parseConditions("1 1/2SM BR OVC004")).toMatchObject({ visibility: { m: 2414, text: "1 1/2SM" }, ceiling: { ft: 400, text: "OVC004" } });
   });
 });
 

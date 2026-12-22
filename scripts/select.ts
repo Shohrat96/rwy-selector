@@ -24,6 +24,8 @@ if (s.weather.taf) {
 }
 console.log(`\nRecommended: ${s.recommended ? `RWY ${s.recommended.end.ident} (${s.recommended.end.lengthFt} ft)` : "none"}`);
 for (const why of s.pickReasons) console.log(`  - ${why}`);
+console.log("Weather brief:");
+for (const b of s.brief) console.log(`  ${b.label}: ${b.text}`);
 for (const r of s.ranked) {
   const c = r.components;
   const e = r.steadyComponents;

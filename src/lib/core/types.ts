@@ -195,6 +195,8 @@ export interface Selection {
   };
   /** Lowest ceiling and visibility in the window (METAR if used, TAF prevailing, worse TEMPO/PROB). */
   conditions?: { ceiling?: ConditionPick; visibility?: ConditionPick };
+  /** Short weather brief for the window: the elements that apply, by the OM-A rules. */
+  brief: { label: string; text: string }[];
   recommended?: EndAssessment;
   /** Why the recommended runway end came first, in plain sentences. */
   pickReasons: string[];

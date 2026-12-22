@@ -12,7 +12,17 @@ export interface Visibility {
 export interface GroupConditions {
   ceiling?: Ceiling;
   visibility?: Visibility;
+  /** Present weather codes (e.g. "TSRA", "BR"); [] for NSW; absent = the group does not say. */
+  weather?: string[];
+  /** CB/TCU cloud layers (e.g. "SCT030CB"); [] when clouds are given without them; absent = no cloud group. */
+  convective?: string[];
+  /** Wind shear groups (e.g. "WS RWY32", "WS020/27045KT"). */
+  windShear?: string[];
 }
+
+const WX =
+  /^(\+|-|VC)?(MI|BC|PR|DR|BL|SH|TS|FZ)?(DZ|RA|SN|SG|IC|PL|GR|GS|UP|BR|FG|FU|VA|DU|SA|HZ|PY|PO|SQ|FC|SS|DS)*$/;
+const isWeather = (t: string) => t.length >= 2 && WX.test(t) && !/^(VC|\+|-)$/.test(t);
 
 const SM_TO_M = 1609.34;
 
@@ -57,7 +67,30 @@ export function parseConditions(text: string): GroupConditions {
       layers.push({ ft: +vv[1] * 100, text: t });
       continue;
     }
-    if (/^(NSC|SKC|NCD|CLR)$/.test(t)) noCeiling ??= t;
+    if (/^(NSC|SKC|NCD|CLR)$/.test(t)) {
+      noCeiling ??= t;
+      continue;
+    }
+    if (t === "NSW") {
+      out.weather ??= [];
+      continue;
+    }
+    if (/^WS\d{3}\/\d{5}KT$/.test(t)) {
+      (out.windShear ??= []).push(t);
+      continue;
+    }
+    if (t === "WS") {
+      const rest = words.slice(i + 1, i + 3).join(" ");
+      const m = rest.match(/^(ALL RWY|R(?:WY)?\s?\d{2}[LCR]?)/);
+      (out.windShear ??= []).push(m ? `WS ${m[1]}` : "WS");
+      if (m) i += m[1].split(" ").length;
+      continue;
+    }
+    if (isWeather(t)) (out.weather ??= []).push(t);
+  }
+  if (noCeiling === "CAVOK") out.weather ??= [];
+  if (layers.length || noCeiling) {
+    out.convective = words.filter((w) => /^(FEW|SCT|BKN|OVC)\d{3}(CB|TCU)$/.test(w));
   }
   if (layers.length) {
     const low = layers.reduce((a, b) => (b.ft < a.ft ? b : a));
@@ -69,7 +102,13 @@ export function parseConditions(text: string): GroupConditions {
 }
 
 export function metarConditions(m: Metar): GroupConditions {
-  return parseConditions(m.raw.replace(/^(METAR|SPECI)\s+/, ""));
+  // Leave out the type, station, time and AUTO/COR so they are never read as weather.
+  const body = m.raw.split(/\s+/).filter((t, i, all) => {
+    if (/^(METAR|SPECI|AUTO|COR)$/.test(t)) return false;
+    const stationIdx = /^(METAR|SPECI)$/.test(all[0]) ? 1 : 0;
+    return !(i === stationIdx || /^\d{6}Z$/.test(t));
+  });
+  return parseConditions(body.join(" "));
 }
 
 const periodWords = (p: TafPeriod) => p.text.replace(/^(FM\d{6}|BECMG|TEMPO|PROB\d{2}( TEMPO)?)\s*/, "").replace(/^\d{4}\/\d{4}\s*/, "");
@@ -93,12 +132,19 @@ interface Seg<T> {
  * keeps the one before); BECMG changes it by the OM-A rule: worse from the start of the change,
  * better from the end. A group that does not give the element leaves it as it was.
  */
-function timeline<T>(taf: Taf, get: (p: TafPeriod) => T | undefined, worse: (a: T, b: T) => number, label: (p: TafPeriod) => string): Seg<T>[] {
+function timeline<T>(
+  taf: Taf,
+  get: (p: TafPeriod) => T | undefined,
+  worse: (a: T, b: T) => number,
+  label: (p: TafPeriod) => string,
+  /** For an element a BASE/FM group always sets (weather): the value when it says nothing. */
+  mainDefault?: T,
+): Seg<T>[] {
   const out: Seg<T>[] = [];
   const mains = taf.periods.filter((p) => p.change === "BASE" || p.change === "FM");
   let last: Seg<T> | undefined;
   for (const main of mains) {
-    const own = get(main);
+    const own = get(main) ?? mainDefault;
     if (own === undefined && !last) continue;
     let cur: Seg<T> = own !== undefined
       ? { value: own, by: label(main), from: main.from, to: main.to }
@@ -148,6 +194,8 @@ export function windowConditions(
   from: Date,
   to: Date,
   label: (p: TafPeriod) => string,
+  /** false: TEMPO/PROB groups are reported but never lower the result (the prevailing value). */
+  includeTemporary = true,
 ): WindowConditions {
   const groups: WindowConditions["groups"] = new Map();
   const a = from.getTime();
@@ -197,7 +245,7 @@ export function windowConditions(
         const counts = inWin && !isProbTempo(p) && worseThanPrevailing;
         (entry as Record<string, unknown>)[key] = { ...pick, counts };
         groups.set(p.text, entry);
-        if (counts) (picks[key] as ElementPick<T>[]).push(pick);
+        if (counts && includeTemporary) (picks[key] as ElementPick<T>[]).push(pick);
       }
     };
     run<Ceiling>("ceiling", ceilWorse);
@@ -219,4 +267,80 @@ export function describeCeiling(c: Ceiling): string {
 export function describeVisibility(v: Visibility): string {
   if (v.text === "CAVOK" || v.m >= 9999) return v.text === "CAVOK" ? "10 km or more (CAVOK)" : `10 km or more (${v.text})`;
   return `${v.m.toLocaleString("en-US")} m${/SM/.test(v.text) ? ` (${v.text})` : ""}`;
+}
+
+/** Better or worse for a list of weather items: new items make it worse, fewer make it better. */
+const listWorse = (a: string[], b: string[]) => (b.some((x) => !a.includes(x)) ? 1 : a.some((x) => !b.includes(x)) ? -1 : 0);
+
+export interface ApplicableItem {
+  items: string[];
+  by: string;
+  /** prevailing: METAR, base, FM, BECMG. temporary: TEMPO / PROB that makes it worse. */
+  kind: "prevailing" | "temporary";
+}
+
+/**
+ * Present weather, CB/TCU and wind shear that apply in the window, by the same rules as the
+ * ceiling: BASE/FM set them (an FM with no weather means none), BECMG changes them (new weather
+ * from the start, weather that ends from the end), a group that says nothing keeps what was in
+ * force, TEMPO/PROB count only when they add something, PROB TEMPO never counts.
+ */
+export function applicableLists(
+  taf: Taf | undefined,
+  metar: { conditions: GroupConditions; label: string } | undefined,
+  from: Date,
+  to: Date,
+  label: (p: TafPeriod) => string,
+): { weather: ApplicableItem[]; convective: ApplicableItem[]; windShear: ApplicableItem[] } {
+  const a = from.getTime();
+  const b = to.getTime();
+  const overlaps = (f: Date, t: Date) => (a === b ? f.getTime() <= a && a < t.getTime() : f.getTime() < b && t.getTime() > a);
+  const words = taf ? new Map(taf.periods.map((p) => [p, parseConditions(periodWords(p))])) : undefined;
+  const collect = (key: "weather" | "convective" | "windShear", mainDefault: string[] | undefined): ApplicableItem[] => {
+    const out: ApplicableItem[] = [];
+    const m = metar?.conditions[key];
+    if (m?.length) out.push({ items: m, by: metar!.label, kind: "prevailing" });
+    if (!taf || !words) return out;
+    // Wind shear is reported only where it is forecast; it never carries over.
+    const get = (p: TafPeriod) => words.get(p)![key] ?? (key === "windShear" && (p.change === "BASE" || p.change === "FM") ? [] : undefined);
+    const tl = timeline<string[]>(taf, get, listWorse, label, mainDefault);
+    for (const sg of tl) {
+      if (overlaps(sg.from, sg.to) && sg.value.length && !out.some((o) => o.by === sg.by)) out.push({ items: sg.value, by: sg.by, kind: "prevailing" });
+    }
+    for (const p of taf.periods) {
+      if ((p.change !== "TEMPO" && p.change !== "PROB") || isProbTempo(p) || !overlaps(p.from, p.to)) continue;
+      const own = words.get(p)![key];
+      if (!own?.length) continue;
+      const f = Math.max(p.from.getTime(), a);
+      const t = a === b ? a : Math.min(p.to.getTime(), b);
+      const under = tl.filter((sg) => (t === f ? sg.from.getTime() <= f && f < sg.to.getTime() : sg.from.getTime() < t && sg.to.getTime() > f));
+      const adds = under.length === 0 || under.some((sg) => listWorse(sg.value, own) > 0);
+      if (adds) out.push({ items: own, by: label(p), kind: "temporary" });
+    }
+    return out;
+  };
+  return {
+    weather: collect("weather", []),
+    convective: collect("convective", undefined),
+    windShear: collect("windShear", []),
+  };
+}
+
+const WX_WORDS: Record<string, string> = {
+  MI: "shallow", BC: "patches of", PR: "partial", DR: "low drifting", BL: "blowing", SH: "showers of", TS: "thunderstorm",
+  FZ: "freezing", DZ: "drizzle", RA: "rain", SN: "snow", SG: "snow grains", IC: "ice crystals", PL: "ice pellets",
+  GR: "hail", GS: "small hail", UP: "unknown precipitation", BR: "mist", FG: "fog", FU: "smoke", VA: "volcanic ash",
+  DU: "dust", SA: "sand", HZ: "haze", PY: "spray", PO: "dust whirls", SQ: "squalls", FC: "funnel cloud",
+  SS: "sandstorm", DS: "duststorm",
+};
+
+/** "+TSRA" → "heavy thunderstorm, rain". Plain words for a weather code. */
+export function describeWeather(code: string): string {
+  const m = code.match(/^(\+|-|VC)?(.*)$/)!;
+  const parts = (m[2].match(/.{2}/g) ?? []).map((x) => WX_WORDS[x] ?? x);
+  let text = parts.join(" ").replace("showers of thunderstorm", "thunderstorm with showers");
+  if (parts[0] === "thunderstorm" && parts.length > 1) text = `thunderstorm with ${parts.slice(1).join(" and ")}`;
+  if (parts[0] === "showers of" && parts.length > 1) text = `showers of ${parts.slice(1).join(" and ")}`;
+  const pre = m[1] === "+" ? "heavy " : m[1] === "-" ? "light " : m[1] === "VC" ? "in the vicinity: " : "";
+  return pre + text;
 }

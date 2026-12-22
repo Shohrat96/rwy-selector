@@ -17,7 +17,18 @@ import { bySpeed, tafGroupDecisions, tafWindScenarios, type BecmgClassifier } fr
 import { interpretNotam, isActiveAt, restrictionApplies } from "./notam";
 import { isNightAt } from "./night";
 import { fmtUtc } from "./time";
-import { describeCeiling, describeVisibility, metarConditions, windowConditions, type Ceiling, type ElementPick, type Visibility } from "./conditions";
+import {
+  applicableLists,
+  describeCeiling,
+  describeVisibility,
+  describeWeather,
+  metarConditions,
+  windowConditions,
+  type ApplicableItem,
+  type Ceiling,
+  type ElementPick,
+  type Visibility,
+} from "./conditions";
 import { label as tafLabel } from "./taf";
 
 export interface SelectionInput {
@@ -163,6 +174,53 @@ export function selectRunway(input: SelectionInput): Selection {
         : "No weather available: wind was not checked, runways are ranked by length only.",
     );
   }
+  /* ---------- weather brief ---------- */
+  const brief = buildBrief();
+  function buildBrief(): { label: string; text: string }[] {
+    const out: { label: string; text: string }[] = [];
+    const etx = operation === "departure" ? "ETD" : "ETA";
+    const metarArg =
+      metarFresh && input.metar ? { conditions: metarConditions(input.metar), label: `METAR ${fmtUtc(input.metar.observedAt)}` } : undefined;
+    if (windUsed) {
+      const peak = (w: Wind) => Math.max(w.speedKt, w.gustKt ?? 0);
+      const strongest = windScenarios.reduce<WindScenario | undefined>((m, w) => (!m || peak(w.wind) > peak(m.wind) ? w : m), undefined);
+      let t = `${describeWind(windUsed.wind)} at ${etx} (${windUsed.description.split(": ")[0]}).`;
+      if (strongest && peak(strongest.wind) > peak(windUsed.wind)) t += ` Up to ${describeWind(strongest.wind)} in ${strongest.label}.`;
+      out.push({ label: "Wind", text: t });
+    }
+    const now = windowConditions(input.taf, metarArg, at, at, tafLabel, false);
+    const element = <T>(label: string, atEta: ElementPick<T> | undefined, low: ElementPick<T> | undefined, describe: (v: T) => string, same: (a: T, b: T) => boolean) => {
+      if (!atEta && !low) return;
+      const src = (x: ElementPick<T>) => `${x.by}${x.carriedFrom ? `, carried from ${x.carriedFrom}` : ""}`;
+      let t = atEta ? `${describe(atEta.value)} at ${etx} (${src(atEta)}).` : "";
+      if (low && (!atEta || !same(atEta.value, low.value))) t += `${t ? " " : ""}Down to ${describe(low.value)} in ${low.by}.`;
+      out.push({ label, text: t });
+    };
+    element("Visibility", now.visibility, cond.visibility, describeVisibility, (x, y) => x.m === y.m);
+    element("Ceiling", now.ceiling, cond.ceiling, describeCeiling, (x, y) => x.ft === y.ft);
+    const lists = applicableLists(input.taf, metarArg, window.from, window.to, tafLabel);
+    // Same items from several groups are listed once, with every group that gives them.
+    const line = (xs: ApplicableItem[], f: (code: string) => string) => {
+      const byItems = new Map<string, string[]>();
+      for (const x of xs) {
+        const key = x.items.map(f).join(", ");
+        byItems.set(key, [...(byItems.get(key) ?? []), x.by]);
+      }
+      return [...byItems].map(([items, by]) => `${items} in ${by.join(" and ")}`).join("; ");
+    };
+    if (input.taf || metarArg) {
+      out.push({
+        label: "Weather",
+        text: lists.weather.length
+          ? `${line(lists.weather, (c) => `${describeWeather(c)} (${c})`)}.`.replace(/^./, (c) => c.toUpperCase())
+          : "No significant weather forecast.",
+      });
+    }
+    if (lists.convective.length) out.push({ label: "CB / TCU", text: `${line(lists.convective, (c) => c)}.` });
+    if (lists.windShear.length) out.push({ label: "Wind shear", text: `${line(lists.windShear, (c) => c)}.` });
+    return out;
+  }
+
   if (input.taf?.validTo && at > input.taf.validTo) {
     warnings.push(`${fmtUtc(at)} is after the TAF ends (${fmtUtc(input.taf.validTo)}).`);
   }
@@ -325,6 +383,7 @@ export function selectRunway(input: SelectionInput): Selection {
     window,
     weather,
     conditions,
+    brief,
     pickReasons,
     recommended,
     ranked,
