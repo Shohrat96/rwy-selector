@@ -25,6 +25,7 @@ export interface BriefingJson {
       };
     };
     recommended?: EndAssessment;
+    pickReasons: string[];
     ranked: EndAssessment[];
     aerodromeClosed?: { notamId: string; text: string };
     checked: { wind: boolean; notams: boolean };
@@ -65,8 +66,19 @@ export function ResultView({ data }: { data: BriefingJson }) {
               <div className="text-4xl font-semibold">RWY {rec.end.ident}</div>
               <div className="text-sm">
                 {rec.end.lengthFt.toLocaleString()} ft ({Math.round(rec.end.lengthFt * 0.3048).toLocaleString()} m)
+                {rec.steadyComponents ? <> · expected {wind(rec.steadyComponents)}</> : null}
                 {rec.components ? <> · worst case {wind(rec.components)}</> : null}
               </div>
+              {s.pickReasons.length > 0 && (
+                <div className="mt-2 text-sm">
+                  <div className="font-medium">Why RWY {rec.end.ident}</div>
+                  <ul className="text-muted-foreground list-disc pl-5">
+                    {s.pickReasons.map((r, i) => (
+                      <li key={i}>{r}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </div>
           ) : (
             <div className="text-destructive text-lg font-semibold">No runway meets the limits and NOTAMs</div>
@@ -100,7 +112,8 @@ export function ResultView({ data }: { data: BriefingJson }) {
               <tr>
                 <th className="py-1 pr-3">RWY</th>
                 <th className="pr-3">Length</th>
-                <th className="pr-3">Wind (worst)</th>
+                <th className="pr-3">Expected wind</th>
+                <th className="pr-3">Worst case</th>
                 <th>Status</th>
               </tr>
             </thead>
@@ -109,6 +122,7 @@ export function ResultView({ data }: { data: BriefingJson }) {
                 <tr key={r.end.ident} className="border-t align-top">
                   <td className="py-2 pr-3 font-mono font-medium">{r.end.ident}</td>
                   <td className="pr-3 whitespace-nowrap">{r.end.lengthFt.toLocaleString()} ft</td>
+                  <td className="pr-3 whitespace-nowrap">{r.steadyComponents ? wind(r.steadyComponents) : "—"}</td>
                   <td className="pr-3">
                     <div className="whitespace-nowrap">{r.components ? wind(r.components) : "—"}</div>
                     {r.windDrivers && (

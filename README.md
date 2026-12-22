@@ -6,8 +6,10 @@ its NOTAMs, then recommends a runway for departure or arrival:
 1. Drop runways that are closed (database flag or NOTAM), or restricted by NOTAM for this operation
    at this time (for example "RWY 17/35 NOT AVBL FOR LDG AT NIGHT").
 2. Work out head, tail and crosswind on every runway end and drop those over the limits.
-3. Of what is left, prefer the **longest runway**, then the direction with the most headwind, then
-   the least crosswind.
+3. Of what is left, never put a runway end with a tailwind ahead of one with a headwind (on the
+   expected wind: the METAR, or the TAF wind at ETD/ETA). Among those, prefer the **longest
+   runway**, then the most headwind, then the least crosswind. The page lists why the runway was
+   picked.
 
 Next.js (App Router) + React 19 + Tailwind 4, with UI components taken from
 [airbrief-front](https://github.com/Shohrat96/airbrief-front). The selection logic in `src/lib/core`

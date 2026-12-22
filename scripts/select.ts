@@ -23,9 +23,11 @@ if (s.weather.taf) {
   for (const g of s.weather.taf.groups) console.log(`    ${g.applies ? "USED" : "  - "} ${g.text}\n           ${g.reason}`);
 }
 console.log(`\nRecommended: ${s.recommended ? `RWY ${s.recommended.end.ident} (${s.recommended.end.lengthFt} ft)` : "none"}`);
+for (const why of s.pickReasons) console.log(`  - ${why}`);
 for (const r of s.ranked) {
   const c = r.components;
-  const wind = c ? ` head ${c.headwindKt} / cross ${c.crosswindKt} kt (worst from ${r.windDrivers?.tail} / ${r.windDrivers?.cross})` : "";
+  const e = r.steadyComponents;
+  const wind = c ? ` expected head ${e?.headwindKt ?? "?"} · worst head ${c.headwindKt} / cross ${c.crosswindKt} kt (worst from ${r.windDrivers?.tail} / ${r.windDrivers?.cross})` : "";
   console.log(`  ${r.usable ? "OK " : "NO "} ${r.end.ident.padEnd(4)} ${String(r.end.lengthFt).padStart(6)} ft${wind}`);
   for (const x of r.reasons) console.log(`        ✗ ${x}`);
   for (const x of r.warnings) console.log(`        ! ${x}`);

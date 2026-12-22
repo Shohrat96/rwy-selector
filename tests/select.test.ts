@@ -26,7 +26,8 @@ describe("UBBB, real data 22 Dec 2026 16:12Z (wind 100/06, night)", () => {
     expect(s.isNight).toBe(true);
     expect(s.recommended?.end.ident).toBe("16");
     expect(s.recommended?.components?.headwindKt).toBeGreaterThan(0);
-    expect(s.ranked.filter((r) => r.usable).map((r) => r.end.ident)).toEqual(["16", "34", "17", "35"]);
+    // Headwind ends first (longest first), then the tailwind ends.
+    expect(s.ranked.filter((r) => r.usable).map((r) => r.end.ident)).toEqual(["16", "17", "34", "35"]);
   });
 
   it("arrival at night: 17/35 drops out on NOTAM A0337/26", () => {
@@ -132,5 +133,50 @@ describe("full TAF: TEMPO and PROB groups count against the limits", () => {
     const s = ubbb("", UBBB.metar, new Date("2026-12-22T16:12:00Z"));
     // Window 15:12–17:12Z: the old base wind holds until the BECMG ends at 16Z.
     expect(s.windScenarios.map((w) => w.label)).toEqual(["METAR 2026-12-22 16:00Z", "TAF base", "TAF BECMG 2214/2216"]);
+  });
+});
+
+describe("LTCG arrival 23 Dec 0220Z (Shohrat's report, real TAF 221640Z)", () => {
+  // TAF LTCG: 210/12 from the first BECMG, and VRB02 while the second BECMG is under way (23–03Z).
+  const s = selectRunway({
+    icao: "LTCG",
+    operation: "arrival",
+    at: new Date("2026-12-23T02:20:00Z"),
+    runways: index.get("LTCG")!,
+    metar: parseMetar("METAR LTCG 221750Z 00000KT CAVOK 10/04 Q1020 NOSIG RMK RWY29 00000KT", CAPTURED_AT),
+    taf: parseTaf("TAF LTCG 221640Z 2218/2318 VRB02KT CAVOK BECMG 2218/2222 21012KT BECMG 2223/2303 VRB02KT", CAPTURED_AT),
+    notams: [],
+  });
+
+  it("picks 29, which has the headwind, not 11", () => {
+    // Both ends get the same worst case (2 kt tail from VRB02), which used to fall back to 11 by name.
+    expect(s.windUsed?.description).toBe("TAF BECMG 2218/2222: 210° 12 kt");
+    expect(s.recommended?.end.ident).toBe("29");
+    expect(s.recommended?.steadyComponents?.headwindKt).toBeGreaterThan(0);
+    expect(s.ranked.map((r) => r.end.ident)).toEqual(["29", "11"]);
+  });
+
+  it("says why", () => {
+    expect(s.pickReasons.join(" ")).toMatch(/gives RWY 29 1\.6 kt headwind/);
+    expect(s.pickReasons.join(" ")).toMatch(/RWY 11, the other end of the same runway, has 1\.6 kt tailwind/);
+  });
+});
+
+describe("ranking: never a tailwind end ahead of a headwind end", () => {
+  it("UBBB, wind 340/08: 34 (headwind), not 16 (tailwind), on the same longest runway", () => {
+    const s = ubbb("", "METAR UBBB 221600Z 34008KT 9999 FEW030 07/05 Q1032");
+    expect(s.ranked.slice(0, 2).map((r) => r.end.ident)).toEqual(["34", "35"]);
+  });
+
+  it("if the into-wind end of the longest runway is closed for landing, a shorter headwind runway wins", () => {
+    const s = ubbb(
+      "A9998/26 NOTAMN Q) UBBA/QMRLT/IV/NBO/A /000/999/4028N05003E005 A) UBBB B) 2612220000 C) 2612240000 E) RWY 16 NOT AVBL FOR LDG",
+      UBBB.metar,
+      CAPTURED_AT,
+      "arrival",
+    );
+    // wind 100/06: 16 (closed for landing) and 17/35 (closed at night) out, 34 has a tailwind
+    expect(s.recommended?.end.ident).toBe("34");
+    expect(s.pickReasons.join(" ")).toMatch(/Every usable runway has a tailwind/);
   });
 });

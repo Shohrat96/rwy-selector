@@ -172,6 +172,8 @@ export interface Selection {
     };
   };
   recommended?: EndAssessment;
+  /** Why the recommended runway end came first, in plain sentences. */
+  pickReasons: string[];
   ranked: EndAssessment[]; // usable first, best first
   aerodromeClosed?: { notamId: string; text: string };
   /** What the recommendation was checked against. */

@@ -199,13 +199,23 @@ export function selectRunway(input: SelectionInput): Selection {
     return a;
   });
 
-  /* ---------- rank: usable, longest, most headwind, least crosswind ---------- */
+  /* ---------- rank ----------
+   * 1. usable before not usable
+   * 2. no tailwind before tailwind, on the expected wind (METAR, or the TAF wind at the time);
+   *    so the into-wind end of a runway always beats its downwind end
+   * 3. longest first
+   * 4. most headwind on the expected wind, then least worst-case tailwind, then least crosswind
+   */
+  const head = (a: EndAssessment) => a.steadyComponents?.headwindKt ?? 0;
+  const tailwindEnd = (a: EndAssessment) => head(a) < 0;
   const ranked = [...assessments].sort((x, y) => {
     if (x.usable !== y.usable) return x.usable ? -1 : 1;
+    if (tailwindEnd(x) !== tailwindEnd(y)) return tailwindEnd(x) ? 1 : -1;
     if (y.end.lengthFt !== x.end.lengthFt) return y.end.lengthFt - x.end.lengthFt;
-    const hx = x.components?.headwindKt ?? 0;
-    const hy = y.components?.headwindKt ?? 0;
-    if (hy !== hx) return hy - hx;
+    if (head(y) !== head(x)) return head(y) - head(x);
+    const wx = x.components?.headwindKt ?? 0;
+    const wy = y.components?.headwindKt ?? 0;
+    if (wy !== wx) return wy - wx;
     const cx = x.components?.crosswindKt ?? 0;
     const cy = y.components?.crosswindKt ?? 0;
     if (cx !== cy) return cx - cy;
@@ -213,6 +223,7 @@ export function selectRunway(input: SelectionInput): Selection {
   });
 
   const recommended = ranked.find((r) => r.usable);
+  const pickReasons = recommended ? explainPick(recommended, ranked, windUsed, windScenarios.length, input.notams !== undefined) : [];
   if (input.runways.length === 0) warnings.push(`No runways found for ${input.icao}.`);
   else if (!recommended) warnings.push("No runway meets the limits and NOTAMs. See the reasons for each runway.");
 
@@ -226,12 +237,62 @@ export function selectRunway(input: SelectionInput): Selection {
     windScenarios,
     window,
     weather,
+    pickReasons,
     recommended,
     ranked,
     aerodromeClosed: adClosed ? { notamId: adClosed.notamId, text: adClosed.text } : undefined,
     checked: { wind: Boolean(windUsed), notams: input.notams !== undefined },
     warnings,
   };
+}
+
+function along(c?: { headwindKt: number }): string {
+  if (!c) return "no wind data";
+  if (c.headwindKt > 0) return `${fmt(c.headwindKt)} kt headwind`;
+  if (c.headwindKt < 0) return `${fmt(-c.headwindKt)} kt tailwind`;
+  return "no head or tailwind";
+}
+
+/** Plain reasons why the recommended runway end came first. */
+function explainPick(
+  rec: EndAssessment,
+  ranked: EndAssessment[],
+  windUsed: Selection["windUsed"],
+  windCount: number,
+  notamsChecked: boolean,
+): string[] {
+  const out: string[] = [];
+  const usable = ranked.filter((r) => r.usable);
+  out.push(
+    `Usable: within the wind limits on all ${windCount} wind${windCount === 1 ? "" : "s"} checked` +
+      (notamsChecked ? " and not closed or restricted by NOTAM." : " (NOTAMs not checked)."),
+  );
+  if (windUsed) {
+    out.push(`Expected wind ${windUsed.description} gives RWY ${rec.end.ident} ${along(rec.steadyComponents)}.`);
+    const other = ranked.find((r) => r.end.runwayId === rec.end.runwayId && r.end.ident !== rec.end.ident);
+    if (other) {
+      out.push(
+        `RWY ${other.end.ident}, the other end of the same runway, has ${along(other.steadyComponents)}` +
+          (other.usable ? "." : ` and is not usable: ${other.reasons[0] ?? ""}`),
+      );
+    }
+  }
+  const longer = ranked.filter((r) => r.end.lengthFt > rec.end.lengthFt);
+  if (longer.length === 0) {
+    out.push(`Longest runway at the aerodrome: ${rec.end.lengthFt.toLocaleString("en-US")} ft.`);
+  } else {
+    const why = longer.map((r) =>
+      r.usable
+        ? `RWY ${r.end.ident} is longer but has a tailwind on the expected wind (${along(r.steadyComponents)})`
+        : `RWY ${r.end.ident} is longer but not usable: ${r.reasons[0]}`,
+    );
+    out.push(`Longest usable runway without a tailwind. ${why.join("; ")}.`);
+  }
+  if (rec.steadyComponents && rec.steadyComponents.headwindKt < 0) {
+    out.push("Every usable runway has a tailwind on the expected wind, so the one within limits with the most headwind is picked.");
+  }
+  if (usable.length === 1) out.push("It is the only usable runway end.");
+  return out;
 }
 
 const fmt = (n: number) => (Math.round(n * 10) / 10).toString();
