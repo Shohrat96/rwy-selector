@@ -1,0 +1,142 @@
+/** One usable direction of a physical runway, e.g. "16" of "16/34". */
+export interface RunwayEnd {
+  ident: string; // normalised, e.g. "04L", "16"
+  runwayId: string; // physical runway, e.g. "16/34"
+  headingTrue: number; // degrees true
+  headingIsApprox?: boolean; // true when derived from magnetic alignment or the designator
+  lengthFt: number; // full physical length
+  widthFt?: number;
+  surface?: string;
+  lighted?: boolean;
+  closedInDatabase?: boolean; // OurAirports "closed" flag
+  displacedThresholdFt?: number;
+  elevationFt?: number;
+  lat?: number;
+  lon?: number;
+}
+
+export interface Wind {
+  /** Degrees true. null for variable (VRB) or calm. */
+  directionTrue: number | null;
+  speedKt: number;
+  gustKt?: number;
+  /** Variable between two directions, e.g. 240V300. */
+  variableFrom?: number;
+  variableTo?: number;
+  isVariable?: boolean;
+  isCalm?: boolean;
+}
+
+export type TafChange = "BASE" | "FM" | "BECMG" | "TEMPO" | "PROB";
+
+export interface TafPeriod {
+  from: Date;
+  to: Date;
+  change: TafChange;
+  probability?: number;
+  /** For PROB30 TEMPO and similar. */
+  tempo?: boolean;
+  wind?: Wind;
+}
+
+export interface Metar {
+  raw: string;
+  observedAt?: Date;
+  wind?: Wind;
+  lat?: number;
+  lon?: number;
+  name?: string;
+}
+
+export interface Taf {
+  raw: string;
+  issuedAt?: Date;
+  validFrom?: Date;
+  validTo?: Date;
+  periods: TafPeriod[];
+}
+
+export type Operation = "departure" | "arrival";
+
+export interface Notam {
+  id: string; // e.g. "A0337/26"
+  raw: string;
+  qCode?: string; // e.g. "QMRLC"
+  location?: string; // A)
+  start?: Date; // B)
+  end?: Date | null; // C), null = PERM
+  endIsEstimate?: boolean;
+  schedule?: string; // D)
+  text: string; // E)
+  kind?: "NOTAMN" | "NOTAMR" | "NOTAMC" | "DOMESTIC" | "UNKNOWN";
+}
+
+export type NotamEffectType =
+  | "aerodrome-closed"
+  | "runway-closed"
+  | "runway-restricted"
+  | "declared-distances"
+  | "runway-info";
+
+export interface NotamEffect {
+  notamId: string;
+  type: NotamEffectType;
+  /** Runway ends the effect applies to. Empty for aerodrome-wide effects. */
+  runwayEnds: string[];
+  /** Operations the restriction applies to. Undefined = both. */
+  operations?: Operation[];
+  /** Restriction only applies at night (ICAO: between evening and morning civil twilight). */
+  nightOnly?: boolean;
+  /** Restriction only during daily hours, e.g. "BTN 2000-0400" (UTC, minutes from midnight). */
+  dailyWindowUtc?: { fromMin: number; toMin: number };
+  summary: string;
+  text: string;
+}
+
+export interface Limits {
+  maxTailwindKt: number;
+  maxCrosswindKt: number;
+  /** Count gusts in the components (conservative). */
+  useGusts: boolean;
+}
+
+export const DEFAULT_LIMITS: Limits = {
+  maxTailwindKt: 10,
+  maxCrosswindKt: 25,
+  useGusts: true,
+};
+
+export interface WindComponents {
+  headwindKt: number; // negative = tailwind
+  crosswindKt: number; // absolute value
+  crosswindFrom?: "left" | "right";
+}
+
+export interface EndAssessment {
+  end: RunwayEnd;
+  usable: boolean;
+  reasons: string[]; // why it was rejected
+  warnings: string[];
+  notes: string[]; // informational NOTAMs etc.
+  /** Components for the wind used in the check (worst case of the considered wind). */
+  components?: WindComponents;
+  /** Components for the steady wind, for display. */
+  steadyComponents?: WindComponents;
+  tempoComponents?: WindComponents;
+  landingDistanceFt?: number; // length minus displaced threshold, rough LDA
+  notamIds: string[];
+}
+
+export interface Selection {
+  icao: string;
+  operation: Operation;
+  at: Date;
+  isNight?: boolean;
+  limits: Limits;
+  windUsed?: { source: "METAR" | "TAF"; wind: Wind; description: string };
+  tempoWinds: { wind: Wind; description: string }[];
+  recommended?: EndAssessment;
+  ranked: EndAssessment[]; // usable first, best first
+  aerodromeClosed?: { notamId: string; text: string };
+  warnings: string[];
+}

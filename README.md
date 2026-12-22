@@ -1,0 +1,97 @@
+# Runway Selector
+
+Enter an aerodrome's 4-letter ICAO code. The app reads its runways, the latest METAR and TAF, and
+its NOTAMs, then recommends a runway for departure or arrival:
+
+1. Drop runways that are closed (database flag or NOTAM), or restricted by NOTAM for this operation
+   at this time (for example "RWY 17/35 NOT AVBL FOR LDG AT NIGHT").
+2. Work out head, tail and crosswind on every runway end and drop those over the limits.
+3. Of what is left, prefer the **longest runway**, then the direction with the most headwind, then
+   the least crosswind.
+
+Next.js (App Router) + React 19 + Tailwind 4, with UI components taken from
+[airbrief-front](https://github.com/Shohrat96/airbrief-front). The selection logic in `src/lib/core`
+is plain TypeScript with no framework code, so it can move into airbrief or a backend unchanged.
+
+> Decision support only. Always check the official AIP, charts, NOTAMs and company limits.
+
+## Run it
+
+```bash
+npm install
+npm run dev            # http://localhost:3000
+npm test               # unit tests on real data captured 22 Dec 2026
+npm run select -- UBBB arrival             # CLI, same logic
+npm run select -- UBBB departure 2026-12-23T06:00Z
+```
+
+Node 20 or later. No API keys.
+
+### API
+
+```
+GET /api/runway?icao=UBBB&op=arrival&time=2026-12-22T18:00Z&maxTail=10&maxCross=25&gusts=1
+POST /api/runway   { "icao": "UBBB", "op": "departure", "metar": "...", "taf": "...", "notams": "..." }
+```
+
+`time` is optional (default: now). Pasted `metar`, `taf` or `notams` replace that live source, for
+example NOTAMs from a company briefing pack. The answer holds the recommendation, every runway end
+with its reasons, warnings and notes, and the status of each data source.
+
+## Data sources
+
+All free and unauthenticated. They are the same sources e6bx.com uses on its airport pages
+(e6bx itself says it is for training only, so the app goes to the sources directly).
+
+| Data | Source | Notes |
+| --- | --- | --- |
+| Runways | [OurAirports](https://ourairports.com/data/) `runways.csv` (public domain) | True headings, lengths, displaced thresholds, closed flag. ~4 MB, downloaded once and kept in memory for 12 h. `RUNWAYS_CSV_PATH` reads a local copy instead. |
+| METAR, TAF | [aviationweather.gov data API](https://aviationweather.gov/data/api/) | `/api/data/metar` and `/api/data/taf`, JSON. The raw text is parsed by the app. |
+| NOTAMs | FAA NOTAM Search, `POST https://notams.aim.faa.gov/notamSearch/search` | Carries international NOTAMs too (UBBB, UGTB work). Not an official public API, so it can change without notice. |
+
+Every source can fail on its own; the app still answers and says what was not checked.
+
+## Rules and limits
+
+| Setting | Default | Why |
+| --- | --- | --- |
+| Max tailwind | 10 kt | Usual certified limit for transport jets. |
+| Max crosswind | 25 kt | Conservative for a dry runway across common airliners. Set your type and company limit, lower for wet or contaminated runways. |
+| Gusts | counted | Components use the gust speed when there is one. |
+
+- **Which wind**: the METAR if it is within 90 minutes of the time asked; otherwise the TAF period in
+  force at that time (FM, BECMG after it starts). TEMPO and PROB winds, and the old wind during a
+  BECMG transition, are checked too and give a warning when they would exceed the limits; they do
+  not reject a runway.
+- **VRB wind** is taken as coming from anywhere: its full speed is both tailwind and crosswind.
+  `dddVddd` arcs are checked in 5° steps.
+- **Night** is ICAO night: sun more than 6° below the horizon (between evening and morning civil
+  twilight), at the runway's position.
+- **NOTAMs**: only those in force at the time asked (B/C items) count. The Q-code subject decides
+  what a NOTAM is about (`MR` runway, `MX` taxiway, `FA` aerodrome), and a runway is only closed or
+  restricted when the E) item starts with the runway, so "TWY Y BTN TWY FB AND RWY 13L/31R CLSD"
+  stays a taxiway closure. Lighting and ILS outages, trigger NOTAMs and other mentions of a runway
+  are shown as notes. "RWY 16 CLSD" closes the physical runway 16/34. A D) schedule is not decoded
+  yet: such a NOTAM is treated as in force all the time and flagged.
+- **Length** is the physical length. A displaced threshold is shown (rough LDA) but does not change
+  the ranking. NOTAMs that change declared distances are flagged, not applied.
+- With calm wind both directions of the longest runway tie; the lower designator is listed first.
+
+## Not in this version
+
+- Noise abatement, preferential runways and curfews (the next step: per-aerodrome rules from the
+  AIP, applied before NOTAMs and weather).
+- Departure and destination with ETD/ETA in one go (call the API twice for now).
+- Runway condition (wet, contaminated, SNOWTAM) and aircraft performance.
+- Decoding of D) schedules and of reduced declared distances.
+
+## Layout
+
+```
+src/lib/core/      pure logic: wind, METAR/TAF and NOTAM parsing, selection
+src/lib/sources/   OurAirports, aviationweather.gov, FAA NOTAM Search
+src/lib/briefing.ts  fetch everything in parallel and run the selection
+src/app/           page and /api/runway route
+scripts/select.ts  CLI
+tests/             vitest, with real METAR/TAF/NOTAMs for UBBB, KJFK and UGTB
+```
