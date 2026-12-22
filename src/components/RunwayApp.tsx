@@ -25,6 +25,11 @@ export function RunwayApp() {
   const [tafWindow, setTafWindow] = useState("60");
   const [tempo, setTempo] = useState(true);
   const [showPaste, setShowPaste] = useState(false);
+  // Operator minima, kept on this device per aerodrome.
+  const [minima, setMinima] = useState("");
+  useEffect(() => {
+    if (/^[A-Z0-9]{4}$/.test(icao)) setMinima(localStorage.getItem(`rwy-minima:${icao}`) ?? "");
+  }, [icao]);
   const [metar, setMetar] = useState("");
   const [taf, setTaf] = useState("");
   const [notams, setNotams] = useState("");
@@ -40,6 +45,10 @@ export function RunwayApp() {
     }
     setLoading(true);
     setError(undefined);
+    if (/^[A-Z0-9]{4}$/.test(icao)) {
+      if (minima.trim()) localStorage.setItem(`rwy-minima:${icao}`, minima);
+      else localStorage.removeItem(`rwy-minima:${icao}`);
+    }
     try {
       const params = {
         icao,
@@ -50,6 +59,7 @@ export function RunwayApp() {
         gusts,
         tafWindow,
         tempo,
+        minima: minima.trim() || undefined,
         metar: showPaste ? metar : undefined,
         taf: showPaste ? taf : undefined,
         notams: showPaste ? notams : undefined,
@@ -164,6 +174,20 @@ export function RunwayApp() {
                 {showPaste ? "Use live data only" : "Paste METAR / TAF / NOTAMs"}
               </Button>
             </div>
+            <label className="block space-y-1 text-sm">
+              <span className="font-medium">Minima for {icao || "this aerodrome"} (optional)</span>
+              <textarea
+                value={minima}
+                onChange={(e) => setMinima(e.target.value)}
+                rows={3}
+                placeholder={"32R ARR 200 550\n14L ARR 400 1500\nALL DEP 0 400"}
+                className="border-input w-full rounded-md border bg-transparent p-2 font-mono text-xs"
+              />
+              <span className="text-muted-foreground block text-xs">
+                One per line: runway (or ALL), ARR / DEP / ALL, ceiling in ft (0 for none), visibility in m. Runways below
+                their minima drop out. Saved on this device for this aerodrome.
+              </span>
+            </label>
             {showPaste && (
               <div className="grid gap-3 sm:grid-cols-3">
                 <Paste label="METAR" value={metar} onChange={setMetar} />

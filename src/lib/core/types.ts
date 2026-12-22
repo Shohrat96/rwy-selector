@@ -155,6 +155,8 @@ export interface EndAssessment {
    * VRB gives the same worst case on every runway, so this is what tells the ends apart.
    */
   directionalTail?: { kt: number; by: string; wind: string };
+  /** Operator minima that applied to this end, if any were given. */
+  minimum?: { ceilingFt: number; visibilityM: number; line: string };
   /** Same, from TEMPO/PROB groups set to warn only: used last, to break a tie. */
   warningOnlyTail?: { kt: number; by: string; wind: string };
   landingDistanceFt?: number; // length minus displaced threshold, rough LDA

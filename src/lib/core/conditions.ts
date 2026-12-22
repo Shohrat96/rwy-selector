@@ -148,6 +148,8 @@ export function windowConditions(
   from: Date,
   to: Date,
   label: (p: TafPeriod) => string,
+  /** false: TEMPO/PROB groups are reported but never lower the result. */
+  includeTemporary = true,
 ): WindowConditions {
   const groups: WindowConditions["groups"] = new Map();
   const a = from.getTime();
@@ -197,7 +199,7 @@ export function windowConditions(
         const counts = inWin && !isProbTempo(p) && worseThanPrevailing;
         (entry as Record<string, unknown>)[key] = { ...pick, counts };
         groups.set(p.text, entry);
-        if (counts) (picks[key] as ElementPick<T>[]).push(pick);
+        if (counts && includeTemporary) (picks[key] as ElementPick<T>[]).push(pick);
       }
     };
     run<Ceiling>("ceiling", ceilWorse);

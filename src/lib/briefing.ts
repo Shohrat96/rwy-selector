@@ -1,5 +1,6 @@
 import type { Metar, Notam, Operation, RunwayEnd, Selection, Taf, Limits } from "./core/types";
 import { selectRunway } from "./core/select";
+import { parseMinima } from "./core/minima";
 import { getRunways } from "./sources/ourairports";
 import { getMetar, getTaf } from "./sources/aviationweather";
 import { getNotams } from "./sources/faaNotams";
@@ -12,6 +13,8 @@ export interface BriefingRequest {
   operation: Operation;
   at?: Date;
   limits?: Partial<Limits>;
+  /** Operator minima, one per line: runway operation ceiling-ft visibility-m. */
+  minima?: string;
   /** Text the user pasted. When given, it replaces that live source. */
   pasted?: { metar?: string; taf?: string; notams?: string };
 }
@@ -69,6 +72,7 @@ export async function buildBriefing(req: BriefingRequest): Promise<Briefing> {
       : { name: "NOTAMs (FAA NOTAM Search)", ok: false, detail: errorText(notams.reason) },
   );
 
+  const parsedMinima = req.minima ? parseMinima(req.minima) : undefined;
   const selection = selectRunway({
     icao,
     operation: req.operation,
@@ -78,9 +82,11 @@ export async function buildBriefing(req: BriefingRequest): Promise<Briefing> {
     taf: t,
     notams: n,
     limits: req.limits,
+    minima: parsedMinima?.minima,
     position: m?.lat !== undefined && m?.lon !== undefined ? { lat: m.lat, lon: m.lon } : undefined,
   });
 
+  if (parsedMinima?.errors.length) selection.warnings.push(...parsedMinima.errors);
   return { selection, sources, metar: m, taf: t, notams: n, runways, airportName: m?.name };
 }
 

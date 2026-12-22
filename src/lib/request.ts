@@ -40,6 +40,7 @@ export function toBriefingRequest(p: Record<string, unknown>): BriefingRequest {
     operation,
     at,
     limits,
+    minima: typeof p.minima === "string" && p.minima.trim() ? p.minima.slice(0, 20_000) : undefined,
     pasted: pasted.metar || pasted.taf || pasted.notams ? pasted : undefined,
   };
 }
